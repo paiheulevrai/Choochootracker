@@ -881,8 +881,8 @@ struct InsertChain::Impl {
         case insertAmp: {
           const float drive = powf(10.0f, p[0] / 20.0f);
           const float output = powf(10.0f, p[3] / 20.0f);
-          static const float hpFreq[] = {90, 90, 130, 65, 35, 350};
-          static const float toneScale[] = {1, 1, 1.4f, .55f, .7f, .55f};
+          static const float hpFreq[] = {90, 180, 400, 55, 25, 1000};
+          static const float toneScale[] = {1, .6f, 1.8f, .3f, .16f, .28f};
           const float hp = coefficient(hpFreq[values[2]], rate);
           const float tone = coefficient(std::min(p[1] * toneScale[values[2]], rate * .45f), rate);
           for (int i = 0; i < n; ++i) {
@@ -1229,7 +1229,12 @@ void InsertChain::reset(bool preserveSpatialTails) {
   }
 }
 void InsertChain::setTempo(float tickRate) {
-  if (impl_) impl_->tickRate = std::max(1.0f, tickRate);
+  if (!impl_) return;
+  tickRate = std::max(1.0f, tickRate);
+  if (tickRate != impl_->tickRate) {
+    impl_->tickRate = tickRate;
+    impl_->duckRelease = 1.0f - expf(-tickRate / (5.0f * std::max(1.0f, impl_->rate)));
+  }
 }
 void InsertChain::trigger() {
   if (!ready()) return;

@@ -448,6 +448,40 @@ TEST_SUITE("track inserts") {
     CHECK(dryOutput == input);
   }
 
+  TEST_CASE("spatial duck release follows live tempo") {
+    auto measure = [](float tickRate) {
+      SpatialInsertPool pool;
+      InsertChain chain(48000);
+      InsertConfig config[2]{};
+      insertSelect(&config[0], insertPingPongDelay);
+      insertEdit(&config[0], 0, 1);
+      insertEdit(&config[0], 1, 0);
+      insertEdit(&config[0], 3, 255);
+      insertEdit(&config[0], 4, 1);
+      auto handle = pool.prepare(0, insertPingPongDelay, 48000);
+      REQUIRE(handle);
+      chain.attachSpatial(0, handle);
+      InsertAutomation automation{};
+      chain.sync(config, &automation);
+      uint8_t effective[2][8];
+      values(config, effective);
+      std::vector<float> warm(48000 * 2, .5f), detector(48000, .5f);
+      const float* source[2] = {detector.data(), nullptr};
+      chain.process(warm.data(), 48000, effective, source);
+      chain.setTempo(tickRate);
+      std::vector<float> audio(4800 * 2, .5f), silence(4800, 0);
+      source[0] = silence.data();
+      chain.process(audio.data(), 4800, effective, source);
+      return audio.back();
+    };
+    const float slow = measure(25), normal = measure(50), fast = measure(100);
+    CHECK(slow < normal);
+    CHECK(normal < fast);
+    CHECK(normal == doctest::Approx(.5f / (1.0f + 16.0f * expf(-1.0f))).epsilon(.01));
+    CHECK(slow == doctest::Approx(.5f / (1.0f + 16.0f * expf(-.5f))).epsilon(.01));
+    CHECK(fast == doctest::Approx(.5f / (1.0f + 16.0f * expf(-2.0f))).epsilon(.01));
+  }
+
   TEST_CASE("spatial histories are isolated across track and slot instances") {
     const int modules[] = {insertCloudsReverb, insertBeadsReverb, insertPingPongDelay,
                            insertTapeEcho, insertDiffusingEchoverb};
@@ -1386,6 +1420,35 @@ TEST_SUITE("track inserts") {
       CHECK(difference > 1);
     }
   }
+  TEST_CASE("amp cabinet voicings strongly change frequency balance") {
+    auto energy = [](int cab, float frequency) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], insertAmp);
+      insertEdit(&config[0], 0, 0);
+      insertEdit(&config[0], 2, cab);
+      InsertAutomation automation{};
+      InsertChain chain(48000);
+      chain.sync(config, &automation);
+      uint8_t effective[2][8];
+      values(config, effective);
+      std::vector<float> audio(48000 * 2);
+      for (int i = 0; i < 48000; ++i)
+        audio[i * 2] = audio[i * 2 + 1] = .05f * sinf(6.28318530718f * frequency * i / 48000);
+      chain.process(audio.data(), 48000, effective);
+      double sum = 0;
+      for (int i = 24000; i < 48000; ++i) sum += audio[2 * i] * audio[2 * i];
+      return sum;
+    };
+    const double bright = energy(2, 3000) / energy(2, 100);
+    const double dark = energy(3, 3000) / energy(3, 100);
+    const double bass = energy(4, 3000) / energy(4, 100);
+    const double radio = energy(5, 3000) / energy(5, 100);
+    CHECK(bright > dark * 8);
+    CHECK(dark > bass * 2);
+    CHECK(radio > dark * 8);
+    CHECK(energy(1, 100) < energy(0, 100) * .5);
+  }
+
   TEST_CASE("expanded amp and transient controls are stable across block sizes") {
     for (int module : {insertAmp, insertTransient}) {
       InsertConfig config[2]{};
@@ -2399,6 +2462,44 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
   CHECK(currentScreen == &screenMixer);
   screenMessage(0, "");
   chipnomadDestroy(chipnomadState); chipnomadState = previous; currentScreen = previousScreen;
+}
+
+TEST_CASE("transient screen groups controls without changing automation addresses") {
+  auto* previous = chipnomadState;
+  auto* previousScreen = currentScreen;
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  *pSongTrack = 0;
+  for (bool master : {false, true}) for (int slot = 0; slot < 2; ++slot) {
+    if (master) screenInsertFXOpenMaster();
+    else screenInsertFXOpenTrack();
+    auto& config = master ? chipnomadState->project.masterInserts[slot] :
+                            chipnomadState->project.trackInserts[0][slot];
+    insertSelect(&config, insertTransient);
+    screenInsertFX.setup(-1);
+    screenInsertFX.fullRedraw();
+    auto* data = mockScreenData;
+    const int order[2][4] = {{0, 3, 4, 2}, {1, 5, 6, 7}};
+    for (int col = 0; col < 2; ++col) for (int line = 1; line <= 4; ++line) {
+      int row = slot * 5 + line;
+      int parameter = order[col][line - 1];
+      if (parameter == 7) {
+        CHECK_FALSE(data->isCellValid(col, row));
+        continue;
+      }
+      REQUIRE(data->isCellValid(col, row));
+      data->drawCursor(col, row);
+      CHECK(std::string(screenGetActiveMessage()).find("F" + std::to_string(slot + 1) +
+        std::to_string(parameter + 1) + " ") == 0);
+      int old = config.values[parameter];
+      data->onEdit(col, row, CellEditAction::decrease);
+      CHECK(config.values[parameter] < old);
+    }
+  }
+  screenMessage(0, "");
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  currentScreen = previousScreen;
 }
 
 TEST_CASE("Beads Shape Freeze has coarse byte edits in both track and master slots") {

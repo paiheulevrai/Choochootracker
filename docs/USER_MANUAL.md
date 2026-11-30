@@ -2495,7 +2495,9 @@ without that playback safety limiter, so it can sound different at high levels.
 decay. Each sensitivity spans 0.25–4x; Attack Time spans 2–200 ms and Release
 Time 20–500 ms. Mix blends the gain change with the dry signal. The former
 Sustain byte and its automation now control Release, so existing settings may
-sound different.
+sound different. On the insert screen, Attack and Release each have their
+Sensitivity and Time grouped below them; the displayed parameter numbers retain
+their original F11–F17/F21–F27 automation addresses.
 
 **Amp** provides a stylized preamp and synthetic cabinet for instruments or
 mixes. Drive increases saturation; Tone sets the cabinet's low-pass cutoff,
@@ -2503,7 +2505,8 @@ Cabinet selects Off, Classic, Bright, Dark, Bass or Radio. Output balances
 level, and Mix blends with dry. Bass and Treble are shelves at 180 Hz and
 4 kHz; Mid is a bell at 1 kHz. Each ranges from -12 to +12 dB with `80`
 neutral. This is not a model of a specific amp or an impulse-response cabinet;
-strong settings can alias.
+strong settings can alias. Cabinet voicings are deliberately radical; even the
+Classic setting sounds different in older projects.
 
 Older projects load with the new Amp EQ neutral and the new Transient detector
 controls at their defaults. Projects saved with either updated insert cannot be
@@ -2518,7 +2521,8 @@ Time selects 6, 8, 12, 18, 24, 36 or 48 ticks, and Heads selects one, two or all
 three repeats. Each Mix blends its wet result with the original signal.
 **Duck Src** defaults to **OFF**; choose track 1–8 to make that track's
 pre-insert signal duck only the insert's wet output. The shared curve has a
-5 ms attack and 100 ms release; stereo detection uses the louder channel.
+5 ms attack and a tempo-scaled release: 100 ms at 125 BPM, 200 ms at 62.5 BPM,
+and 50 ms at 250 BPM. Stereo detection uses the louder channel.
 A silent or unavailable source releases the ducking;
 the dry signal and delay feedback remain unchanged. The same modules and
 controls are available in the two master insert slots. Existing global sends,

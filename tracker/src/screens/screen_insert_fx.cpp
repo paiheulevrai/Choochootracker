@@ -14,10 +14,17 @@ static int displayedCpuLoad = -1;
 static bool master;
 static int columns(int) { return 2; }
 static int y(int row) { return 3 + row + (row >= 5 ? 2 : 0); }
-static int parameter(int col, int row) { return col * 4 + row % 5 - 1; }
 static InsertConfig& config(int row) {
   return master ? chipnomadState->project.masterInserts[row / 5] :
                   chipnomadState->project.trackInserts[*pSongTrack][row / 5];
+}
+static int parameter(int col, int row) {
+  int index = col * 4 + row % 5 - 1;
+  if (row % 5 && config(row).module == insertTransient) {
+    static const int order[] = {0, 3, 4, 2, 1, 5, 6, 7};
+    return order[index];
+  }
+  return index;
 }
 static int valid(int col, int row) {
   return row >= 0 && row < 10 && col >= 0 && col < 2 &&
