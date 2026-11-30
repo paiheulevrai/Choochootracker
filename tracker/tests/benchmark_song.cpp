@@ -145,6 +145,8 @@ bool configureVariant(Project* project, const char* variant) {
           insertSelect(&project->trackInserts[track][slot], modules[(track * 2 + slot) % 3]);
           if (project->trackInserts[track][slot].module == insertTransient)
             insertEdit(&project->trackInserts[track][slot], 0, 192);
+          if (project->trackInserts[track][slot].module == insertAmp)
+            insertEdit(&project->trackInserts[track][slot], 5, 192);
         }
     }
   }

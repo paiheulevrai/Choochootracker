@@ -2415,8 +2415,8 @@ the current screen.
 | Rotary | Speed, Depth, Drive, Mix |
 | Saturation | Drive, Tone, Level, Mix |
 | Finisher | Low Cut, Drive, Clip, Ceiling, Release |
-| Transient | Attack, Sustain, Mix |
-| Amp | Drive, Tone, Cabinet, Output, Mix |
+| Transient | Attack, Release, Mix, Attack Sensitivity, Attack Time, Release Sensitivity, Release Time |
+| Amp | Drive, Tone, Cabinet, Output, Mix, Bass, Mid, Treble |
 | Bitcrusher | Bit depth, Rate reduction, Tone, Mix |
 | Destruction | Crush, Rate, Fold, Distort, Saturate, Tone, Mix, Input |
 | Beads | Time, Size, Density, Pitch, Scatter, Feedback, Shape / Freeze, Mix |
@@ -2490,18 +2490,28 @@ excluded master sidechain source are applied afterwards. The separate playback
 safety limiter can still lower dense signals. WAV export renders the master
 without that playback safety limiter, so it can sound different at high levels.
 
-**Transient** uses linked stereo detection. Attack and Sustain are bipolar:
-`80` is neutral, lower values reduce and higher values emphasize the respective
-portion of the sound. Mix blends the gain change with the dry signal.
+**Transient** uses linked stereo detection. Attack and Release are bipolar:
+`80` is neutral, lower values reduce and higher values emphasize the onset or
+decay. Each sensitivity spans 0.25–4x; Attack Time spans 2–200 ms and Release
+Time 20–500 ms. Mix blends the gain change with the dry signal. The former
+Sustain byte and its automation now control Release, so existing settings may
+sound different.
 
 **Amp** provides a stylized preamp and synthetic cabinet for instruments or
 mixes. Drive increases saturation; Tone sets the cabinet's low-pass cutoff,
-Cabinet switches the cabinet on or off, Output balances level, and Mix blends
-with dry. This is not a model of a specific amp or an impulse-response cabinet;
+Cabinet selects Off, Classic, Bright, Dark, Bass or Radio. Output balances
+level, and Mix blends with dry. Bass and Treble are shelves at 180 Hz and
+4 kHz; Mid is a bell at 1 kHz. Each ranges from -12 to +12 dB with `80`
+neutral. This is not a model of a specific amp or an impulse-response cabinet;
 strong settings can alias.
+
+Older projects load with the new Amp EQ neutral and the new Transient detector
+controls at their defaults. Projects saved with either updated insert cannot be
+opened by older versions of the tracker.
 
 The five spatial inserts are separate effects from the existing global reverb
 and delay sends; they can be used together or repeated in either serial slot.
+The chooser groups them under Reverb and Delay (including Diffusing Echoverb).
 Each track and slot has its own effect instance and history.
 Ping-Pong and Diffusing Echoverb use tracker ticks for delay time. Tape Echo's
 Time selects 6, 8, 12, 18, 24, 36 or 48 ticks, and Heads selects one, two or all

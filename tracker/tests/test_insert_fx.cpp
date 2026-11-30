@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <utility>
 #include <vector>
 #include "chipnomad_lib.h"
 #include "app.h"
@@ -328,7 +329,7 @@ TEST_SUITE("track inserts") {
     CHECK(fxF28 < 255);
     CHECK(genericModFirstInsert == 29);
     const int counts[] = {0, 8, 4, 2, 6, 6, 5, 4, 5, 4, 4, 4, 8, 6, 8, 8, 6, 8,
-                         6, 5, 5, 8, 8, 5, 3, 5};
+                         6, 5, 5, 8, 8, 5, 7, 8};
     static_assert(sizeof(counts) / sizeof(counts[0]) == insertModuleCount, "Test covers every module");
     for (int m = 0; m < insertModuleCount; ++m) {
       CHECK(insertDescriptor(m).count == counts[m]);
@@ -1291,12 +1292,13 @@ TEST_SUITE("track inserts") {
     };
     CHECK(recovery(255) > recovery(0) * 1.3f);
   }
-  TEST_CASE("transient shaper adjusts attack and sustain independently") {
-    auto render = [](int attack, int sustain) {
+  TEST_CASE("transient shaper adjusts attack and release independently") {
+    auto render = [](int attack, int release, int parameter = -1, int value = 0) {
       InsertConfig config[2]{};
       insertSelect(&config[0], insertTransient);
       insertEdit(&config[0], 0, attack);
-      insertEdit(&config[0], 1, sustain);
+      insertEdit(&config[0], 1, release);
+      if (parameter >= 0) insertEdit(&config[0], parameter, value);
       InsertAutomation automation{};
       InsertChain chain(48000);
       chain.sync(config, &automation);
@@ -1304,23 +1306,32 @@ TEST_SUITE("track inserts") {
       values(config, effective);
       std::vector<float> audio(24000 * 2, 0);
       for (int i = 2400; i < 18000; ++i) {
-        audio[2 * i] = .2f;
-        audio[2 * i + 1] = .1f;
+        const float envelope = i < 9600 ? 1.0f : expf(-(i - 9600) / 2400.0f);
+        audio[2 * i] = .2f * envelope;
+        audio[2 * i + 1] = .1f * envelope;
       }
       chain.process(audio.data(), 24000, effective);
       return audio;
     };
     auto neutral = render(128, 128);
     auto attackUp = render(255, 128), attackDown = render(0, 128);
-    auto sustainUp = render(128, 255), sustainDown = render(128, 0);
-    const int onset = 2400 + 240, sustained = 2400 + 9000;
+    auto releaseUp = render(128, 255), releaseDown = render(128, 0);
+    const int onset = 2400 + 240, tail = 9600 + 2400;
     CHECK(neutral[2 * onset] == doctest::Approx(.2f));
     CHECK(attackUp[2 * onset] > neutral[2 * onset] * 1.2f);
     CHECK(attackDown[2 * onset] < neutral[2 * onset] * .8f);
-    CHECK(sustainUp[2 * sustained] > neutral[2 * sustained] * 1.5f);
-    CHECK(sustainDown[2 * sustained] < neutral[2 * sustained] * .5f);
+    CHECK(releaseUp[2 * tail] > neutral[2 * tail] * 1.2f);
+    CHECK(releaseDown[2 * tail] < neutral[2 * tail] * .8f);
     CHECK(attackUp[2 * onset + 1] == doctest::Approx(attackUp[2 * onset] * .5f));
-    for (float sample : sustainUp) CHECK(std::isfinite(sample));
+    for (float sample : releaseUp) CHECK(std::isfinite(sample));
+    for (int parameter : {3, 4, 5, 6}) {
+      auto low = render(255, 255, parameter, 0);
+      auto high = render(255, 255, parameter, 255);
+      double difference = 0;
+      for (size_t i = 0; i < low.size(); ++i) difference += fabsf(low[i] - high[i]);
+      INFO("parameter ", parameter);
+      CHECK(difference > 1.0);
+    }
   }
   TEST_CASE("amp drive and cabinet alter sound and dry mix is transparent") {
     auto render = [](int drive, int cabinet, int mix) {
@@ -1350,6 +1361,55 @@ TEST_SUITE("track inserts") {
     }
     CHECK(driveDifference > 100);
     CHECK(cabinetDifference > 10);
+    for (int cab = 2; cab <= 5; ++cab) {
+      const auto variant = render(200, cab, 255);
+      float difference = 0;
+      for (size_t i = 2048; i < variant.size(); ++i) difference += fabsf(variant[i] - cabinet[i]);
+      INFO("cabinet ", cab);
+      CHECK(difference > 1);
+    }
+    for (int parameter : {5, 6, 7}) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], insertAmp);
+      insertEdit(&config[0], parameter, 255);
+      InsertAutomation automation{};
+      InsertChain chain(48000);
+      chain.sync(config, &automation);
+      uint8_t effective[2][8];
+      values(config, effective);
+      auto output = signal(4096);
+      chain.process(output.data(), 4096, effective);
+      auto reference = render(config[0].values[0], 1, 255);
+      float difference = 0;
+      for (size_t i = 2048; i < output.size(); ++i) difference += fabsf(output[i] - reference[i]);
+      INFO("EQ parameter ", parameter);
+      CHECK(difference > 1);
+    }
+  }
+  TEST_CASE("expanded amp and transient controls are stable across block sizes") {
+    for (int module : {insertAmp, insertTransient}) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], module);
+      for (int p = 0; p < insertDescriptor(module).count; ++p)
+        insertEdit(&config[0], p, p == 2 && module == insertAmp ? 5 : 210);
+      InsertAutomation a{}, b{};
+      InsertChain whole(48000), split(48000);
+      whole.sync(config, &a);
+      split.sync(config, &b);
+      uint8_t effective[2][8];
+      values(config, effective);
+      auto audio = signal(4096), chunks = audio;
+      whole.process(audio.data(), 4096, effective);
+      for (int offset = 0; offset < 4096;) {
+        int frames = std::min(37, 4096 - offset);
+        split.process(chunks.data() + offset * 2, frames, effective);
+        offset += frames;
+      }
+      for (size_t i = 0; i < audio.size(); ++i) {
+        CHECK(std::isfinite(audio[i]));
+        CHECK(chunks[i] == doctest::Approx(audio[i]).epsilon(1e-5));
+      }
+    }
   }
   TEST_CASE("parametric EQ is neutral at zero gain, shapes bands and soft clips boosts") {
     InsertConfig c[2]{};
@@ -1551,12 +1611,38 @@ TEST_SUITE("track inserts") {
       insertSelect(&p->masterInserts[0], module);
       insertEdit(&p->trackInserts[0][0], 0, 211);
       insertEdit(&p->masterInserts[0], 0, 77);
+      if (module != insertFinisher) {
+        insertEdit(&p->trackInserts[0][0], module == insertAmp ? 5 : 3, 0);
+        insertEdit(&p->masterInserts[0], module == insertAmp ? 7 : 6, 255);
+      }
       REQUIRE(projectSave(p.get(), path) == 0);
       REQUIRE(projectLoad(loaded.get(), path) == 0);
       CHECK(loaded->trackInserts[0][0].module == module);
       CHECK(loaded->trackInserts[0][0].values[0] == 211);
       CHECK(loaded->masterInserts[0].module == module);
       CHECK(loaded->masterInserts[0].values[0] == 77);
+      CHECK(memcmp(loaded->trackInserts[0][0].values, p->trackInserts[0][0].values, 8) == 0);
+      CHECK(memcmp(loaded->masterInserts[0].values, p->masterInserts[0].values, 8) == 0);
+      if (module != insertFinisher) {
+        for (int i = module == insertAmp ? 5 : 3; i < insertDescriptor(module).count; ++i) {
+          p->trackInserts[0][0].values[i] = 0;
+          p->masterInserts[0].values[i] = 0;
+        }
+        REQUIRE(projectSave(p.get(), path) == 0);
+        auto legacy = read(path);
+        auto trackHeader = legacy.find("- Track inserts: 2,8,2");
+        auto masterHeader = legacy.find("- Master inserts: 2,2");
+        REQUIRE(trackHeader != std::string::npos);
+        REQUIRE(masterHeader != std::string::npos);
+        legacy[trackHeader + strlen("- Track inserts: ")] = '1';
+        legacy[masterHeader + strlen("- Master inserts: ")] = '1';
+        write(path, legacy);
+        REQUIRE(projectLoad(loaded.get(), path) == 0);
+        for (int i = module == insertAmp ? 5 : 3; i < insertDescriptor(module).count; ++i) {
+          CHECK(loaded->trackInserts[0][0].values[i] == insertDescriptor(module).parameters[i].initial);
+          CHECK(loaded->masterInserts[0].values[i] == insertDescriptor(module).parameters[i].initial);
+        }
+      }
     }
     auto start = original.find("- Track inserts:");
     auto end = original.find("- Track volumes:");
@@ -1707,6 +1793,75 @@ TEST_SUITE("track inserts") {
       CHECK(duck.s->masterSidechainExcludeMask == 0);
       CHECK(plainEnergy > 0.001);
       CHECK(duckEnergy < plainEnergy * 0.95);
+    }
+  }
+  TEST_CASE("default Bogie kick ducks a long MME reverb on track and master") {
+    for (bool master : {false, true}) {
+      INFO("master ", master);
+      Engine plain, duck;
+      for (auto* s : {plain.s, duck.s}) {
+        auto& p = s->project;
+        p.chipsCount = p.tracksCount = 2;
+        getInstrumentFunctions(InstrumentType::DrumSynth).init(&p.instruments[0]);
+        getInstrumentFunctions(InstrumentType::MME).init(&p.instruments[1]);
+        p.trackVolume[0] = p.trackVolume[1] = 100;
+        p.song[0][1] = 1;
+        p.chains[1].rows[0].phrase = 1;
+        p.chains[1].rows[0].transpose = 0;
+        phraseClear(&p.phrases[1]);
+        auto& row = p.phrases[1].rows[0];
+        row.note = 48;
+        row.instrument = 1;
+        row.volume = PHRASE_VOLUME_MAX;
+        row.fx[0][0] = fxCRD;
+        row.fx[0][1] = 0;
+        auto& reverb = master ? p.masterInserts[0] : p.trackInserts[1][0];
+        insertSelect(&reverb, insertCloudsReverb);
+        insertEdit(&reverb, 0, 245);
+        insertEdit(&reverb, 4, 255);
+        chipnomadInitChips(s, 48000, nullptr);
+        REQUIRE(chipnomadQueuePlaybackStartSong(s, 0, 0, 1));
+      }
+      insertEdit(&(master ? duck.s->project.masterInserts[0] : duck.s->project.trackInserts[1][0]), 5, 1);
+      REQUIRE(chipnomadQueueProjectRefresh(duck.s));
+      float a[512], b[512];
+      for (int block = 0; block < 200; ++block) {
+        REQUIRE(chipnomadRender(plain.s, a, 256) == 256);
+        REQUIRE(chipnomadRender(duck.s, b, 256) == 256);
+        if (block == 1) CHECK(duck.s->playbackState.tracks[1].chordVoiceCount == 3);
+      }
+      REQUIRE(chipnomadQueuePlaybackPreviewNote(plain.s, 0, 24, 0));
+      REQUIRE(chipnomadQueuePlaybackPreviewNote(duck.s, 0, 24, 0));
+      double plainEnergy = 0, duckEnergy = 0, legacyEnergy = 0;
+      float detectorPeak = 0, legacyEnvelope = 0;
+      const float attack = 1.0f - expf(-1.0f / (0.005f * 48000));
+      const float release = 1.0f - expf(-1.0f / (0.100f * 48000));
+      for (int block = 0; block < 20; ++block) {
+        REQUIRE(chipnomadRender(plain.s, a, 256) == 256);
+        REQUIRE(chipnomadRender(duck.s, b, 256) == 256);
+        const float* original = master ? a : plain.s->insertBuffer + plain.s->mixBufferSize;
+        const float* reduced = master ? b : duck.s->insertBuffer + duck.s->mixBufferSize;
+        const float* detector = duck.s->sidechainBuffer +
+          (size_t)PROJECT_MAX_TRACKS * (duck.s->mixBufferSize / 2);
+        for (int i = 0; i < 256; ++i) {
+          detectorPeak = std::max(detectorPeak, detector[i]);
+          legacyEnvelope += (detector[i] > legacyEnvelope ? attack : release) *
+            (detector[i] - legacyEnvelope);
+          const float legacyGain = 1.0f / (1.0f + 4.0f * legacyEnvelope);
+          for (int ch = 0; ch < 2; ++ch) {
+            plainEnergy += original[2 * i + ch] * original[2 * i + ch];
+            duckEnergy += reduced[2 * i + ch] * reduced[2 * i + ch];
+            legacyEnergy += original[2 * i + ch] * original[2 * i + ch] * legacyGain * legacyGain;
+          }
+        }
+      }
+      INFO("detector peak ", detectorPeak, ", wet energy ratio ", duckEnergy / plainEnergy);
+      INFO("previous curve energy ratio ", legacyEnergy / plainEnergy);
+      CHECK(detectorPeak > .001f);
+      CHECK(plainEnergy > .000001);
+      CHECK(duckEnergy < plainEnergy * .6);
+      if (!master) CHECK(duckEnergy < legacyEnergy * .75);
+      CHECK(duck.s->masterSidechainExcludeMask == 0);
     }
   }
   TEST_CASE("spatial ducking detects an antiphase stereo input track") {
@@ -2206,6 +2361,24 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
   screenSelectionPopup.fullRedraw();
   CHECK(std::string(mockGfxCells[4], 40).find("Character") != std::string::npos);
   CHECK(std::string(mockGfxCells[2], 40).find("Distortion") != std::string::npos);
+  for (const auto& entry : {std::pair<int, const char*>{insertCloudsReverb, "Reverb"},
+                             {insertDiffusingEchoverb, "Delay"}}) {
+    screenInsertFXOpenTrack();
+    insertSelect(&insert, entry.first);
+    screenInsertFX.setup(-1);
+    mockScreenData->cursorRow = 0;
+    mockScreenData->cursorCol = 0;
+    screenInsertFX.onInput(1, keyEdit, 1);
+    screenInsertFX.onInput(0, 0, 1);
+    REQUIRE(currentScreen == &screenSelectionPopup);
+    screenSelectionPopup.fullRedraw();
+    bool found = false;
+    for (int row = 2; row < 18; ++row)
+      found |= std::string(mockGfxCells[row], 18).find(entry.second) != std::string::npos;
+    CHECK(found);
+    CHECK(std::string(mockGfxCells[2], 40).find(entry.first == insertCloudsReverb ?
+      "Clouds Reverb" : "Ping-Pong") != std::string::npos);
+  }
   // Legacy category choosers keep their two-panel layout.
   SelectionItem items[] = {{"Existing", 0, nullptr, 0, nullptr}};
   selectionPopupSetup("Existing", items, 1, 0, nullptr, nullptr);

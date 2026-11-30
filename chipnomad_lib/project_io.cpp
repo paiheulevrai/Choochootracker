@@ -38,6 +38,12 @@ static int isConsumed = 1;
 static uint16_t scanPhraseVolume(char* str);
 static uint16_t legacyPhraseVolume(uint16_t value);
 
+static void upgradeLegacyInsert(InsertConfig& config) {
+  int first = config.module == insertTransient ? 3 : config.module == insertAmp ? 5 : 8;
+  for (int i = first; i < insertDescriptor(config.module).count; ++i)
+    config.values[i] = insertDescriptor(config.module).parameters[i].initial;
+}
+
 void resetPeekConsume(void) {
   currentLine = NULL;
   isConsumed = 1;
@@ -1003,7 +1009,7 @@ static int projectLoadInternal(FILE* file, Project* project) {
   if (line && strncmp(line, "- Track inserts: ", 17) == 0) {
     unsigned header[3];
     if (!readInsertFields(line, "- Track inserts: ", header, 3) ||
-        header[0] != 1 || header[1] != PROJECT_MAX_TRACKS || header[2] != 2) return 1;
+        (header[0] != 1 && header[0] != 2) || header[1] != PROJECT_MAX_TRACKS || header[2] != 2) return 1;
     consumeLine(file);
     for (int t = 0; t < PROJECT_MAX_TRACKS; ++t) for (int slot = 0; slot < 2; ++slot) {
       unsigned fields[12];
@@ -1012,6 +1018,7 @@ static int projectLoadInternal(FILE* file, Project* project) {
           fields[2] >= insertModuleCount || fields[3] > 1) return 1;
       auto& c = p.trackInserts[t][slot]; c.module = fields[2]; c.bypass = fields[3];
       for (int i = 0; i < 8; ++i) c.values[i] = insertClamp(c.module, i, fields[i + 4]);
+      if (header[0] == 1) upgradeLegacyInsert(c);
       consumeLine(file);
     }
     line = peekLine(file);
@@ -1019,7 +1026,7 @@ static int projectLoadInternal(FILE* file, Project* project) {
   if (line && strncmp(line, "- Master inserts: ", 18) == 0) {
     unsigned header[2];
     if (!readInsertFields(line, "- Master inserts: ", header, 2) ||
-        header[0] != 1 || header[1] != 2) return 1;
+        (header[0] != 1 && header[0] != 2) || header[1] != 2) return 1;
     consumeLine(file);
     for (int slot = 0; slot < 2; ++slot) {
       unsigned fields[11];
@@ -1027,6 +1034,7 @@ static int projectLoadInternal(FILE* file, Project* project) {
           fields[0] != (unsigned)slot || fields[1] >= insertModuleCount || fields[2] > 1) return 1;
       auto& c = p.masterInserts[slot]; c.module = fields[1]; c.bypass = fields[2];
       for (int i = 0; i < 8; ++i) c.values[i] = insertClamp(c.module, i, fields[i + 3]);
+      if (header[0] == 1) upgradeLegacyInsert(c);
       consumeLine(file);
     }
     line = peekLine(file);
@@ -1877,14 +1885,20 @@ static int projectSaveInternal(FILE* file, Project* project) {
   // Simplified view + playhead behaviour (old files: absent → classic defaults)
   fprintf(file, "- View mode: %d\n", project->viewMode == ViewMode::simplified ? 1 : 0);
   fprintf(file, "- Playhead mode: %d\n", project->playheadMode == PlayheadMode::followPattern ? 1 : 0);
-  fprintf(file, "- Track inserts: 1,8,2\n");
+  int trackInsertVersion = 1, masterInsertVersion = 1;
+  for (const auto& track : project->trackInserts)
+    for (const auto& c : track)
+      if (c.module == insertAmp || c.module == insertTransient) trackInsertVersion = 2;
+  for (const auto& c : project->masterInserts)
+    if (c.module == insertAmp || c.module == insertTransient) masterInsertVersion = 2;
+  fprintf(file, "- Track inserts: %d,8,2\n", trackInsertVersion);
   for (int t = 0; t < PROJECT_MAX_TRACKS; ++t) for (int slot = 0; slot < 2; ++slot) {
     const auto& c = project->trackInserts[t][slot];
     fprintf(file, "- Insert: %d,%d,%u,%u",t,slot,c.module,c.bypass);
     for (int i = 0; i < 8; ++i) fprintf(file, ",%u", c.values[i]);
     fprintf(file, "\n");
   }
-  fprintf(file, "- Master inserts: 1,2\n");
+  fprintf(file, "- Master inserts: %d,2\n", masterInsertVersion);
   for (int slot = 0; slot < 2; ++slot) {
     const auto& c = project->masterInserts[slot];
     fprintf(file, "- Master insert: %d,%u,%u", slot, c.module, c.bypass);

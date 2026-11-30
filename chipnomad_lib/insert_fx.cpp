@@ -190,16 +190,23 @@ static const InsertDescriptor descriptors[] = {
       {"Clip", "Clip", "%", 0, 1, 0, M::linear},
       {"Ceiling", "Ceiling", "dB", -12, 0, 234, M::linear},
       {"Release", "Release", "ms", 20, 500, 94, M::exponential}}},
-    {"Transient", 3,
+    {"Transient", 7,
      {{"Attack", "Attack", "%", -1, 1, 128, M::bipolar},
-      {"Sustain", "Sustain", "%", -1, 1, 128, M::bipolar},
-      {"Mix", "Mix", "%", 0, 1, 255, M::linear}}},
-    {"Amp", 5,
+      {"Release", "Release", "%", -1, 1, 128, M::bipolar},
+      {"Mix", "Mix", "%", 0, 1, 255, M::linear},
+      {"Atk Sens", "Attack sensitivity", "x", 0.25f, 4, 128, M::exponential},
+      {"Atk Time", "Attack time", "ms", 2, 200, 128, M::exponential},
+      {"Rel Sens", "Rel sensitivity", "x", 0.25f, 4, 128, M::exponential},
+      {"Rel Time", "Release time", "ms", 20, 500, 128, M::exponential}}},
+    {"Amp", 8,
      {{"Drive", "Drive", "dB", 0, 30, 48, M::linear},
       {"Tone", "Tone", "Hz", 1400, 8000, 170, M::exponential},
-      {"Cab", "Cabinet", "", 0, 1, 1, M::discrete},
+      {"Cab", "Cabinet", "", 0, 5, 1, M::discrete},
       {"Output", "Output", "dB", -18, 12, 128, M::bipolar},
-      {"Mix", "Mix", "%", 0, 1, 255, M::linear}}}};
+      {"Mix", "Mix", "%", 0, 1, 255, M::linear},
+      {"Bass", "Bass", "dB", -12, 12, 128, M::bipolar},
+      {"Mid", "Mid", "dB", -12, 12, 128, M::bipolar},
+      {"Treble", "Treble", "dB", -12, 12, 128, M::bipolar}}}};
 static_assert(sizeof(descriptors) / sizeof(descriptors[0]) == insertModuleCount,
               "Stable module catalogue");
 const InsertDescriptor& insertDescriptor(int m) {
@@ -318,7 +325,8 @@ void insertDescribe(char* text, size_t size, int m, int p, int value) {
   } else if (m == insertFinisher && p == 0 && value == 0) {
     snprintf(text, size, "Off");
   } else if (m == insertAmp && p == 2) {
-    snprintf(text, size, "%s", value ? "On" : "Off");
+    static const char* names[] = {"Off", "Classic", "Bright", "Dark", "Bass", "Radio"};
+    snprintf(text, size, "%s", names[insertClamp(m, p, value)]);
   } else if (insertSpatialModule(m) && p == insertDuckSourceParameter(m)) {
     if (v == 0) snprintf(text, size, "OFF");
     else snprintf(text, size, "Track %d", (int)v);
@@ -741,6 +749,18 @@ struct InsertChain::Impl {
         setEQBand(s.eq[0][2], 2, p[6], 6000.0f, rate);
         break;
       }
+      case insertAmp: {
+        bool neutral = v[5] == 128 && v[6] == 128 && v[7] == 128;
+        if (neutral != s.eqNeutral)
+          for (auto& channel : s.eq) for (auto& band : channel) band.reset();
+        s.eqNeutral = neutral;
+        if (!neutral) for (auto& channel : s.eq) {
+          setEQBand(channel[0], 0, p[5], 180.0f, rate);
+          setEQBand(channel[1], 1, p[6], 1000.0f, rate);
+          setEQBand(channel[2], 2, p[7], 4000.0f, rate);
+        }
+        break;
+      }
     }
     memcpy(s.previous, v, 8);
     s.dirty = false;
@@ -832,8 +852,8 @@ struct InsertChain::Impl {
         case insertTransient: {
           const float fastAttack = 1.0f - expf(-1.0f / (0.001f * rate));
           const float fastRelease = 1.0f - expf(-1.0f / (0.015f * rate));
-          const float slowAttack = 1.0f - expf(-1.0f / (0.020f * rate));
-          const float slowRelease = 1.0f - expf(-1.0f / (0.100f * rate));
+          const float slowAttack = 1.0f - expf(-1000.0f / (p[4] * rate));
+          const float slowRelease = 1.0f - expf(-1000.0f / (p[6] * rate));
           const float gainSmooth = 1.0f - expf(-1.0f / (0.001f * rate));
           const bool neutral = values[0] == 128 && values[1] == 128;
           for (int i = 0; i < n; ++i) {
@@ -842,10 +862,14 @@ struct InsertChain::Impl {
               (detector - s.dynamicsFast);
             s.dynamicsSlow += (detector > s.dynamicsSlow ? slowAttack : slowRelease) *
               (detector - s.dynamicsSlow);
-            const float attack = std::max(0.0f, s.dynamicsFast - s.dynamicsSlow) /
-              std::max(s.dynamicsFast, 0.0001f);
-            const float sustain = std::min(1.0f, s.dynamicsSlow / std::max(s.dynamicsFast, 0.0001f));
-            const float gain = std::max(0.0f, 1.0f + p[0] * attack + p[1] * sustain);
+            float gain = 1.0f;
+            if (values[0] != 128 && s.dynamicsFast > s.dynamicsSlow)
+              gain += p[0] * std::min(1.0f, p[3] * (s.dynamicsFast - s.dynamicsSlow) /
+                std::max(s.dynamicsFast, 0.0001f));
+            else if (values[1] != 128 && s.dynamicsSlow > s.dynamicsFast)
+              gain += p[1] * std::min(1.0f, p[5] * (s.dynamicsSlow - s.dynamicsFast) /
+                std::max(s.dynamicsSlow, 0.0001f));
+            gain = std::max(0.0f, gain);
             s.dynamicsGain = neutral ? 1.0f :
               s.dynamicsGain + gainSmooth * (gain - s.dynamicsGain);
             const float mixedGain = 1.0f + p[2] * (s.dynamicsGain - 1.0f);
@@ -857,8 +881,10 @@ struct InsertChain::Impl {
         case insertAmp: {
           const float drive = powf(10.0f, p[0] / 20.0f);
           const float output = powf(10.0f, p[3] / 20.0f);
-          const float hp = coefficient(90.0f, rate);
-          const float tone = coefficient(p[1], rate);
+          static const float hpFreq[] = {90, 90, 130, 65, 35, 350};
+          static const float toneScale[] = {1, 1, 1.4f, .55f, .7f, .55f};
+          const float hp = coefficient(hpFreq[values[2]], rate);
+          const float tone = coefficient(std::min(p[1] * toneScale[values[2]], rate * .45f), rate);
           for (int i = 0; i < n; ++i) {
             float input[2] = {l[i], r[i]};
             for (int ch = 0; ch < 2; ++ch) {
@@ -866,7 +892,10 @@ struct InsertChain::Impl {
               s.filter[ch] += hp * (shaped - s.filter[ch]);
               s.feedback[ch] += tone * (shaped - s.filter[ch] - s.feedback[ch]);
               s.held[ch] += tone * (s.feedback[ch] - s.held[ch]);
-              const float wet = (values[2] ? s.held[ch] : shaped) * output;
+              float wet = values[2] ? s.held[ch] : shaped;
+              if (!s.eqNeutral)
+                wet = s.eq[ch][2].process(s.eq[ch][1].process(s.eq[ch][0].process(wet)));
+              wet *= output;
               input[ch] += p[4] * (wet - input[ch]);
             }
             l[i] = input[0];
@@ -1144,7 +1173,7 @@ struct InsertChain::Impl {
             ? fabsf(sidechain[offset + i]) : 0.0f;
           s.duckEnvelope += (detector > s.duckEnvelope ? duckAttack : duckRelease) *
             (detector - s.duckEnvelope);
-          duck = 1.0f / (1.0f + 4.0f * s.duckEnvelope);
+          duck = 1.0f / (1.0f + 32.0f * s.duckEnvelope);
         }
         s.wet = target > s.wet ? std::min(target, s.wet + increment)
                                : std::max(target, s.wet - increment);
