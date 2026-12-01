@@ -339,6 +339,174 @@ TEST_CASE("A Note On while a slot is still active releases the old note first") 
   midiRouterDestroy(router);
 }
 
+TEST_CASE("MIDI legato releases the previous note after the next note on") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 2, 60, 100, 0, true, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOnFX(router, 0, 0, 2, 64, 100, 0, false, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x90);
+  CHECK(g_sent[0].data1 == 64);
+  CHECK(g_sent[1].type == 0x80);
+  CHECK(g_sent[1].data1 == 60);
+  g_sent.clear();
+  midiRouterEmitNoteOff(router, 0, 0, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].data1 == 64);
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("MIDI note length survives a subsequent note and ends on its own tick") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 1, 60, 100, 3, false, 0);
+  g_sent.clear();
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterEmitNoteOnFX(router, 0, 0, 1, 64, 100, 2, false, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].type == 0x90);
+  g_sent.clear();
+  midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterAdvanceNotes(router, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x80);
+  CHECK(g_sent[0].data1 == 60);
+  CHECK(g_sent[1].type == 0x80);
+  CHECK(g_sent[1].data1 == 64);
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("MIDI timed retrigger of the same pitch cannot cut the new note later") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 2, false, 0);
+  midiRouterAdvanceNotes(router, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 3, false, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x80);
+  CHECK(g_sent[1].type == 0x90);
+  g_sent.clear();
+  midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterEmitNoteOff(router, 0, 0, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].type == 0x80);
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.size() == 1);
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("MIDI combined length and legato waits for both conditions") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 1, true, 0);
+  g_sent.clear();
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterEmitNoteOn(router, 0, 0, 0, 64, 100, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x90);
+  CHECK(g_sent[1].type == 0x80);
+  CHECK(g_sent[1].data1 == 60);
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("MIDI explicit note off clears overlapping notes across channels") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 1, 60, 100, 8, true, 0);
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterEmitNoteOnFX(router, 0, 0, 2, 64, 100, 8, false, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOff(router, 0, 0, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x80);
+  CHECK(g_sent[0].channel == 1);
+  CHECK(g_sent[0].data1 == 60);
+  CHECK(g_sent[1].type == 0x80);
+  CHECK(g_sent[1].channel == 2);
+  CHECK(g_sent[1].data1 == 64);
+  g_sent.clear();
+  for (int tick = 0; tick < 8; ++tick) midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("MIDI chord voice removal keeps a timed overlap and panic clears it once") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 4, true, 0);
+  midiRouterEmitNoteOnFX(router, 0, 1, 0, 64, 100, 4, true, 0);
+  midiRouterAdvanceNotes(router, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOn(router, 0, 0, 0, 67, 100, 0);
+  midiRouterReleaseUnusedSlot(router, 0, 1, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].data1 == 67);
+  g_sent.clear();
+  midiRouterPanic(router);
+  int noteOffs = 0;
+  for (const auto& event : g_sent) if (event.type == 0x80) ++noteOffs;
+  CHECK(noteOffs == 3);
+  g_sent.clear();
+  for (int i = 0; i < 4; ++i) midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("A timed MIDI note replaces an existing identical pitch from another owner") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOn(router, 0, 0, 1, 60, 100, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOnFX(router, 1, 0, 1, 60, 100, 3, false, 0);
+  REQUIRE(g_sent.size() == 2);
+  CHECK(g_sent[0].type == 0x80);
+  CHECK(g_sent[1].type == 0x90);
+  g_sent.clear();
+  midiRouterEmitNoteOff(router, 0, 0, 0);
+  CHECK(g_sent.empty());
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterAdvanceNotes(router, 0);
+  midiRouterAdvanceNotes(router, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].type == 0x80);
+  midiRouterDestroy(router);
+}
+
+TEST_CASE("A legato chord's shared pitch is not cut by a later slot release") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 0, true, 0);
+  midiRouterEmitNoteOnFX(router, 0, 1, 0, 64, 100, 0, true, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOn(router, 0, 0, 0, 64, 100, 0);
+  midiRouterEmitNoteOn(router, 0, 1, 0, 67, 100, 0);
+  REQUIRE(g_sent.size() == 4);
+  CHECK(g_sent[0].type == 0x80);
+  CHECK(g_sent[0].data1 == 64);
+  CHECK(g_sent[1].type == 0x90);
+  CHECK(g_sent[1].data1 == 64);
+  CHECK(g_sent[2].type == 0x80);
+  CHECK(g_sent[2].data1 == 60);
+  CHECK(g_sent[3].type == 0x90);
+  CHECK(g_sent[3].data1 == 67);
+  midiRouterDestroy(router);
+}
+
 TEST_CASE("Panic sends Note Off for active notes and resets the Program/Bank cache") {
   resetFake();
   midiRouterSetBackend(&kFakeBackend);

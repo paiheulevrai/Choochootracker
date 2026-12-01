@@ -2163,21 +2163,19 @@ static int advancePlaybackFrame(ChipNomadState* state, uint64_t dueMicros) {
   if (!enabled && chipnomadMotionRateResetPending()) enabled = 1;
   playbackUpdateLiveStickModulation(&state->playbackState, axes, enabled);
   state->frameSampleCounter += state->sampleRate / state->audioProject.tickRate;
-  uint8_t liveStopPending = 0;
+  uint8_t activeTracks = 0;
   for (int t = 0; t < state->audioProject.tracksCount; ++t) {
-    const auto action = state->playbackState.tracks[t].queue.liveAction;
-    if (action == LiveQueueAction::stopNormal || action == LiveQueueAction::stopUrgent)
-      liveStopPending |= 1u << t;
+    if (state->playbackState.tracks[t].mode != PlaybackMode::stopped)
+      activeTracks |= 1u << t;
   }
   int allTracksStopped = playbackNextFrame(state);
-  // A Live stop resets the track before voice events can release MIDI notes.
+  midiRouterAdvanceNotes(state->midiRouter, dueMicros);
+  // Stopping a track can reset it before voice events release MIDI notes.
   for (int t = 0; t < state->audioProject.tracksCount; ++t) {
-    if (!(liveStopPending & (1u << t)) || state->playbackState.tracks[t].mode != PlaybackMode::stopped) continue;
-    for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot) {
-      midiRouterEmitNoteOff(state->midiRouter, t, slot, dueMicros);
-      for (int lane = 0; lane < INSTRUMENT_LAYER_COUNT; ++lane)
-        midiRouterEmitNoteOff(state->midiRouter, PROJECT_MAX_TRACKS + t * INSTRUMENT_LAYER_COUNT + lane, slot, dueMicros);
-    }
+    if (!(activeTracks & (1u << t)) || state->playbackState.tracks[t].mode != PlaybackMode::stopped) continue;
+    midiRouterReleaseOwner(state->midiRouter, t, dueMicros);
+    for (int lane = 0; lane < INSTRUMENT_LAYER_COUNT; ++lane)
+      midiRouterReleaseOwner(state->midiRouter, PROJECT_MAX_TRACKS + t * INSTRUMENT_LAYER_COUNT + lane, dueMicros);
   }
   state->audioCommands->recordMidiTick(state->playbackState, dueMicros);
   state->layerVoiceTrackMask |= state->playbackState.layerTrackMask;
@@ -2802,15 +2800,11 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
       midiRouterEmitCC(state->midiRouter, channel, ccNumber, value, dueMicros);
     }
 
+    if (track->note.instrument == EMPTY_VALUE_8 ||
+        project->instruments[track->note.instrument].type != InstrumentType::Midi)
+      midiRouterReleaseOwner(state->midiRouter, trackIdx, dueMicros);
     if (!track->note.noteTriggered && !track->note.noteReleased && !track->note.noteKilled) continue;
-    if (track->note.instrument == EMPTY_VALUE_8) {
-      // A Layer reference can disappear or become another Layer while a MIDI
-      // note is held. The owner identity is enough to release any such note.
-      if (track->note.noteKilled)
-        for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot)
-          midiRouterEmitNoteOff(state->midiRouter, trackIdx, slot, dueMicros);
-      continue;
-    }
+    if (track->note.instrument == EMPTY_VALUE_8) continue;
     auto applyEvent = [&](auto* voices) {
       for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot) {
         if (track->note.noteKilled || (track->note.noteTriggered && slot >= track->chordVoiceCount))
@@ -2911,11 +2905,7 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
           midiRouterEmitProgramBank(state->midiRouter, channel, midiParams->program, midiParams->bankHigh, midiParams->bankLow, dueMicros);
         }
         for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot) {
-          int endSlot = track->note.noteKilled || track->note.noteReleased ||
-                        (track->note.noteTriggered && slot >= track->chordVoiceCount);
-          // midiRouterEmitNoteOff/On are no-ops (Off) or release-then-send
-          // (On, if this slot was still active) on their own, matching the
-          // *active-gated sends this replaced.
+          int endSlot = track->note.noteKilled || track->note.noteReleased;
           if (endSlot) midiRouterEmitNoteOff(state->midiRouter, trackIdx, slot, dueMicros);
           if (track->note.noteTriggered && slot < track->chordVoiceCount) {
             int midiNote = 12 + track->chordPitchFinal[slot] +
@@ -2925,9 +2915,16 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
             int volume = clampInt(track->note.volume + track->note.volumeOffset, 0, PHRASE_VOLUME_MAX);
             int velocity = volume * project->instruments[track->note.instrument].volume / 255;
             velocity = velocity * (track->note.layerGainActive ? track->note.volume1 : 255) / 255;
-            midiRouterEmitNoteOn(state->midiRouter, trackIdx, slot, channel, (uint8_t)midiNote, (uint8_t)velocity, dueMicros);
+            const auto& length = track->note.fx[fxMLN];
+            const auto& legato = track->note.fx[fxMLG];
+            midiRouterEmitNoteOnFX(state->midiRouter, trackIdx, slot, channel, (uint8_t)midiNote,
+                                  (uint8_t)velocity, length.isOn ? length.fxValue : 0,
+                                  legato.isOn, dueMicros);
           }
         }
+        if (track->note.noteTriggered)
+          for (int slot = track->chordVoiceCount; slot < CHORD_MAX_VOICES; ++slot)
+            midiRouterReleaseUnusedSlot(state->midiRouter, trackIdx, slot, dueMicros);
         break;
       }
       default: break;

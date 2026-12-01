@@ -1125,6 +1125,140 @@ TEST_CASE_FIXTURE(PlaybackFixture, "MIDI Out instrument tracks its active note a
   // covered directly in test_midi_router.cpp.
 }
 
+TEST_CASE("MIDI Out phrase legato and length FX control real output") {
+  midiRouterSetBackend(&kFakeMidiBackend);
+  struct RestoreBackend { ~RestoreBackend() { midiRouterSetBackend(nullptr); } } restore;
+  g_sentMidiEvents.clear();
+  PlaybackFixture fixture;
+  auto* state = fixture.state;
+  auto& project = state->project;
+  getInstrumentFunctions(InstrumentType::Midi).init(&project.instruments[0]);
+  project.song[0][0] = 0;
+  project.chains[0].rows[0].phrase = 0;
+  project.grooves[0].speed[0] = 2;
+  auto& first = project.phrases[0].rows[0];
+  auto& second = project.phrases[0].rows[1];
+  first.note = 48;
+  first.instrument = 0;
+  second.note = 52;
+  SUBCASE("explicit legato") { first.fx[0] = {fxMLG, 0}; }
+  SUBCASE("shorter length") { first.fx[0] = {fxMLN, 1}; }
+  SUBCASE("length equal to step") { first.fx[0] = {fxMLN, 2}; }
+  SUBCASE("overlapping length") { first.fx[0] = {fxMLN, 3}; }
+  REQUIRE(chipnomadQueueProjectRefresh(state));
+  REQUIRE(chipnomadQueuePlaybackStartSong(state, 0, 0, 1));
+  std::vector<float> audio(882 * 2);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 1);
+  CHECK(g_sentMidiEvents[0].type == 0x90);
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  if (first.fx[0].command == fxMLN && first.fx[0].value == 1) {
+    REQUIRE(g_sentMidiEvents.size() == 1);
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    CHECK(g_sentMidiEvents[0].data1 == 60);
+    g_sentMidiEvents.clear();
+  } else CHECK(g_sentMidiEvents.empty());
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() >= 1);
+  if (first.fx[0].command == fxMLN && first.fx[0].value == 2) {
+    REQUIRE(g_sentMidiEvents.size() == 2);
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    CHECK(g_sentMidiEvents[0].data1 == 60);
+    CHECK(g_sentMidiEvents[1].type == 0x90);
+    CHECK(g_sentMidiEvents[1].data1 == 64);
+  } else {
+    CHECK(g_sentMidiEvents[0].type == 0x90);
+    CHECK(g_sentMidiEvents[0].data1 == 64);
+    if (first.fx[0].command == fxMLG) {
+      REQUIRE(g_sentMidiEvents.size() == 2);
+      CHECK(g_sentMidiEvents[1].type == 0x80);
+      CHECK(g_sentMidiEvents[1].data1 == 60);
+    } else {
+      CHECK(g_sentMidiEvents.size() == 1);
+      if (first.fx[0].value == 3) {
+        chipnomadRender(state, audio.data(), 882);
+        REQUIRE(g_sentMidiEvents.size() == 2);
+        CHECK(g_sentMidiEvents[1].type == 0x80);
+        CHECK(g_sentMidiEvents[1].data1 == 60);
+      }
+    }
+  }
+}
+
+TEST_CASE("MIDI length FX reaches both Layer children and survives until their deadlines") {
+  midiRouterSetBackend(&kFakeMidiBackend);
+  struct RestoreBackend { ~RestoreBackend() { midiRouterSetBackend(nullptr); } } restore;
+  g_sentMidiEvents.clear();
+  PlaybackFixture fixture;
+  auto* state = fixture.state;
+  auto& project = state->project;
+  getInstrumentFunctions(InstrumentType::Layer).init(&project.instruments[0]);
+  for (int child = 1; child <= 2; ++child) {
+    getInstrumentFunctions(InstrumentType::Midi).init(&project.instruments[child]);
+    project.instruments[child].chip.midi.channel = child;
+    project.instruments[0].chip.layer.entries[child - 1] = {(uint8_t)child, 0x80, 255};
+  }
+  project.song[0][0] = 0;
+  project.chains[0].rows[0].phrase = 0;
+  project.grooves[0].speed[0] = 2;
+  project.phrases[0].rows[0].note = 48;
+  project.phrases[0].rows[0].instrument = 0;
+  project.phrases[0].rows[0].fx[0] = {fxMLN, 3};
+  project.phrases[0].rows[1].note = 52;
+  REQUIRE(chipnomadQueueProjectRefresh(state));
+  REQUIRE(chipnomadQueuePlaybackStartSong(state, 0, 0, 1));
+  std::vector<float> audio(882 * 2);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 2);
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 2);
+  CHECK(g_sentMidiEvents[0].type == 0x90);
+  CHECK(g_sentMidiEvents[1].type == 0x90);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 4);
+  CHECK(g_sentMidiEvents[2].type == 0x80);
+  CHECK(g_sentMidiEvents[3].type == 0x80);
+  CHECK(g_sentMidiEvents[2].data1 == 60);
+  CHECK(g_sentMidiEvents[3].data1 == 60);
+}
+
+TEST_CASE("Switching away from MIDI releases overlapping timed notes") {
+  midiRouterSetBackend(&kFakeMidiBackend);
+  struct RestoreBackend { ~RestoreBackend() { midiRouterSetBackend(nullptr); } } restore;
+  g_sentMidiEvents.clear();
+  PlaybackFixture fixture;
+  auto* state = fixture.state;
+  auto& project = state->project;
+  getInstrumentFunctions(InstrumentType::Midi).init(&project.instruments[0]);
+  fixture.setInstrument(1, 0, 0, 15, 0);
+  project.song[0][0] = 0;
+  project.chains[0].rows[0].phrase = 0;
+  for (auto& speed : project.grooves[0].speed) speed = 1;
+  project.phrases[0].rows[0].note = 48;
+  project.phrases[0].rows[0].instrument = 0;
+  project.phrases[0].rows[0].fx[0] = {fxMLN, 10};
+  project.phrases[0].rows[1].note = 52;
+  project.phrases[0].rows[1].fx[0] = {fxMLN, 10};
+  project.phrases[0].rows[2].note = 55;
+  project.phrases[0].rows[2].instrument = 1;
+  REQUIRE(chipnomadQueueProjectRefresh(state));
+  REQUIRE(chipnomadQueuePlaybackStartSong(state, 0, 0, 1));
+  std::vector<float> audio(882 * 2);
+  chipnomadRender(state, audio.data(), 882);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 2);
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 2);
+  CHECK(g_sentMidiEvents[0].type == 0x80);
+  CHECK(g_sentMidiEvents[1].type == 0x80);
+  CHECK(g_sentMidiEvents[0].data1 == 60);
+  CHECK(g_sentMidiEvents[1].data1 == 64);
+}
+
 TEST_CASE_FIXTURE(PlaybackFixture, "SLE reaches every BYOWTBL engine FX destination") {
   getInstrumentFunctions(InstrumentType::BYOWTBL).init(&state->project.instruments[0]);
   chipnomadInitChips(state, 44100, mockChipFactory);
