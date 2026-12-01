@@ -329,7 +329,7 @@ TEST_SUITE("track inserts") {
     CHECK(fxF28 < 255);
     CHECK(genericModFirstInsert == 29);
     const int counts[] = {0, 8, 4, 2, 6, 6, 5, 4, 5, 4, 4, 4, 8, 6, 8, 8, 6, 8,
-                         6, 5, 5, 8, 8, 5, 7, 8};
+                         6, 5, 5, 8, 8, 6, 7, 8};
     static_assert(sizeof(counts) / sizeof(counts[0]) == insertModuleCount, "Test covers every module");
     for (int m = 0; m < insertModuleCount; ++m) {
       CHECK(insertDescriptor(m).count == counts[m]);
@@ -1259,8 +1259,7 @@ TEST_SUITE("track inserts") {
     for (int rate : {32000, 44100, 48000}) {
       InsertConfig config[2]{};
       insertSelect(&config[0], insertFinisher);
-      insertEdit(&config[0], 1, 120);
-      insertEdit(&config[0], 2, 100);
+      insertEdit(&config[0], 5, 120);
       insertEdit(&config[0], 3, 128);
       InsertAutomation automation{};
       InsertChain chain((float)rate);
@@ -1307,24 +1306,130 @@ TEST_SUITE("track inserts") {
     };
     CHECK(energy(255) < energy(0) * .02f);
   }
-  TEST_CASE("finisher clip changes the limiter recovery after a peak") {
-    auto recovery = [](int clip) {
+  TEST_CASE("finisher fatness compresses and adds color without needing input gain") {
+    auto render = [](int fatness, int color) {
       InsertConfig config[2]{};
       insertSelect(&config[0], insertFinisher);
-      insertEdit(&config[0], 2, clip);
+      insertEdit(&config[0], 1, fatness);
+      insertEdit(&config[0], 2, color);
+      insertEdit(&config[0], 3, 255);
       InsertAutomation automation{};
       InsertChain chain(48000);
       chain.sync(config, &automation);
       uint8_t effective[2][8];
       values(config, effective);
-      std::vector<float> audio(1024 * 2, 0);
-      chain.process(audio.data(), 1024, effective);
-      audio[0] = audio[1] = 4;
-      audio[2] = audio[3] = .1f;
-      chain.process(audio.data(), 1024, effective);
-      return audio[2];
+      std::vector<float> audio(48000 * 2);
+      for (int i = 0; i < 48000; ++i)
+        audio[2 * i] = audio[2 * i + 1] = .5f * sinf(6.28318530718f * 1000 * i / 48000);
+      chain.process(audio.data(), 48000, effective);
+      return audio;
     };
-    CHECK(recovery(255) > recovery(0) * 1.3f);
+    auto harmonic = [](const std::vector<float>& audio, int frequency) {
+      double real = 0, imaginary = 0;
+      for (int i = 24000; i < 48000; ++i) {
+        const double phase = 6.28318530718 * frequency * i / 48000;
+        real += audio[2 * i] * cos(phase);
+        imaginary += audio[2 * i] * sin(phase);
+      }
+      return std::sqrt(real * real + imaginary * imaginary) / 12000;
+    };
+    const auto dry = render(0, 0);
+    const auto fat = render(255, 0);
+    const auto mild = render(64, 0);
+    const auto colored = render(64, 255);
+    CHECK(harmonic(dry, 1000) == doctest::Approx(.5).epsilon(.001));
+    CHECK(harmonic(fat, 1000) > .3);
+    CHECK(harmonic(fat, 1000) < 1.3);
+    CHECK(harmonic(fat, 3000) > harmonic(dry, 3000) + .005);
+    CHECK(harmonic(colored, 3000) > harmonic(mild, 3000) * 1.15);
+    CHECK(render(0, 255) == dry);
+
+    InsertConfig config[2]{};
+    insertSelect(&config[0], insertFinisher);
+    insertEdit(&config[0], 1, 80);
+    insertEdit(&config[0], 3, 255);
+    InsertAutomation automation{};
+    InsertChain chain(48000);
+    chain.sync(config, &automation);
+    uint8_t effective[2][8];
+    values(config, effective);
+    std::vector<float> audio(48000 * 2);
+    for (int i = 0; i < 48000; ++i) {
+      audio[2 * i] = .02f;
+      audio[2 * i + 1] = i < 24000 ? .02f : .9f;
+    }
+    chain.process(audio.data(), 48000, effective);
+    CHECK(audio[2 * 47999] < audio[2 * 23999] * .85f);
+  }
+  TEST_CASE("finisher input gain pushes the clipper and limiter") {
+    auto render = [](int gain) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], insertFinisher);
+      insertEdit(&config[0], 3, 128);
+      insertEdit(&config[0], 5, gain);
+      InsertAutomation automation{};
+      InsertChain chain(48000);
+      chain.sync(config, &automation);
+      uint8_t effective[2][8];
+      values(config, effective);
+      std::vector<float> audio(4096 * 2, .02f);
+      audio[2048 * 2] = audio[2048 * 2 + 1] = .9f;
+      chain.process(audio.data(), 4096, effective);
+      return audio;
+    };
+    const auto dry = render(0);
+    const auto driven = render(255);
+    CHECK(dry[1000] == doctest::Approx(.02f));
+    CHECK(driven[1000] > dry[1000] * 5);
+    CHECK(driven[4096] <= powf(10.0f, insertMap(insertFinisher, 3, 128) / 20.0f) + .000001f);
+    CHECK(driven[4098] < driven[4094]);
+  }
+  TEST_CASE("finisher stays finite and block-independent during parameter changes") {
+    for (int rate : {32000, 44100, 48000, 96000}) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], insertFinisher);
+      InsertAutomation a{}, b{};
+      InsertChain whole(rate), split(rate);
+      whole.sync(config, &a);
+      split.sync(config, &b);
+      uint8_t effective[2][8];
+      values(config, effective);
+      auto audio = signal(8192), chunks = audio;
+      whole.process(audio.data(), 4096, effective);
+      split.process(chunks.data(), 4096, effective);
+      for (int parameter : {1, 2, 5}) insertEdit(&config[0], parameter, 255);
+      whole.sync(config, &a);
+      split.sync(config, &b);
+      values(config, effective);
+      whole.process(audio.data() + 8192, 4096, effective);
+      for (int offset = 4096; offset < 8192;) {
+        const int frames = std::min(37, 8192 - offset);
+        split.process(chunks.data() + 2 * offset, frames, effective);
+        offset += frames;
+      }
+      const float ceiling = powf(10.0f, insertMap(insertFinisher, 3, config[0].values[3]) / 20.0f);
+      for (size_t i = 0; i < audio.size(); ++i) {
+        CHECK(std::isfinite(audio[i]));
+        CHECK(std::abs(audio[i]) <= ceiling + .000001f);
+        CHECK(chunks[i] == doctest::Approx(audio[i]).epsilon(1e-5));
+      }
+    }
+  }
+  TEST_CASE("finisher smooths live fatness color and gain edits") {
+    InsertConfig config[2]{};
+    insertSelect(&config[0], insertFinisher);
+    InsertAutomation automation{};
+    InsertChain chain(32000);
+    chain.sync(config, &automation);
+    uint8_t effective[2][8];
+    values(config, effective);
+    std::vector<float> audio(2048 * 2, .1f);
+    chain.process(audio.data(), 1024, effective);
+    for (int parameter : {1, 2, 5}) insertEdit(&config[0], parameter, 255);
+    chain.sync(config, &automation);
+    values(config, effective);
+    chain.process(audio.data() + 2048, 1024, effective);
+    CHECK(std::abs(audio[2048] - audio[2046]) < .025f);
   }
   TEST_CASE("transient shaper adjusts attack and release independently") {
     auto render = [](int attack, int release, int parameter = -1, int value = 0) {
@@ -1674,6 +1779,10 @@ TEST_SUITE("track inserts") {
       insertSelect(&p->masterInserts[0], module);
       insertEdit(&p->trackInserts[0][0], 0, 211);
       insertEdit(&p->masterInserts[0], 0, 77);
+      if (module == insertFinisher) {
+        insertEdit(&p->trackInserts[0][0], 5, 123);
+        insertEdit(&p->masterInserts[0], 5, 234);
+      }
       if (module != insertFinisher) {
         insertEdit(&p->trackInserts[0][0], module == insertAmp ? 5 : 3, 0);
         insertEdit(&p->masterInserts[0], module == insertAmp ? 7 : 6, 255);
