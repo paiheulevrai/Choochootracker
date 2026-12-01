@@ -1930,11 +1930,6 @@ void gfxDrawHUD(void) {
 #endif
 
   if (!vpadEnabled) {
-#ifdef ANDROID_BUILD
-    useWindowPixels();
-    drawTrackerLabel(appBuild, physicalW / 2, physicalH - charH - 4,
-      appSettings.colorScheme.textInfo);
-#endif
     return;
   }
 
@@ -1969,8 +1964,6 @@ void gfxDrawHUD(void) {
     drawStick(&leftStickRect, 0);
     drawStick(&rightStickRect, 2);
   }
-  drawTrackerLabel(appBuild, physicalW / 2, physicalH - charH - 4,
-    appSettings.colorScheme.textInfo);
 #endif
 #endif
 }
