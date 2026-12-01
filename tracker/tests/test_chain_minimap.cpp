@@ -125,6 +125,30 @@ TEST_CASE_FIXTURE(MinimapFixture, "automatic phrase selection and cloning use th
   CHECK(p.phrases[0x21].rows[0].note == 60);
 }
 
+TEST_CASE_FIXTURE(MinimapFixture, "phrase taps recall the last edited phrase and double tap selects a free one") {
+  auto& p = state->project;
+  p.chains[0].rows[0].phrase = 3;
+  p.phrases[3].rows[0].note = 48;
+  screenChain.fullRedraw();
+  REQUIRE(mockScreenData != nullptr);
+
+  REQUIRE(mockScreenData->onEdit(0, 0, CellEditAction::tap));
+  for (int row = 1; row < 8; ++row) {
+    REQUIRE(mockScreenData->onEdit(0, row, CellEditAction::tap));
+    CHECK(p.chains[0].rows[row].phrase == 3);
+  }
+  CHECK(p.phrases[p.chains[0].rows[7].phrase].rows[0].note == 48);
+
+  REQUIRE(mockScreenData->onEdit(0, 7, CellEditAction::doubleTap));
+  const uint16_t fresh = p.chains[0].rows[7].phrase;
+  CHECK(fresh != 3);
+  CHECK(fresh < PROJECT_MAX_PHRASES);
+  CHECK(p.chains[0].rows[0].phrase == 3);
+  CHECK(p.phrases[3].rows[0].note == 48);
+  REQUIRE(mockScreenData->onEdit(0, 8, CellEditAction::tap));
+  CHECK(p.chains[0].rows[8].phrase == fresh);
+}
+
 TEST_CASE_FIXTURE(SettingsFileFixture, "preference persists both states and defaults safely") {
   for (int enabled : {0, 1}) {
     appSettings.chainMinimap = enabled;

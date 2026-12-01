@@ -756,6 +756,11 @@ A chain is an ordered list of 16-step phrases with optional transposition. It ca
 
 An asterisk (`*`) appears next to a chain that is reused in the project. You can clone chains from the Song screen.
 
+In the phrase column, tap **EDIT** on a phrase to remember its ID, then tap
+**EDIT** on empty rows to reuse it. These rows refer to the same phrase, so
+editing it changes every occurrence. Double-tap **EDIT** on a filled row to
+select a new empty phrase; clone the phrase instead to make an independent copy.
+
 #### Controls
 
 - **OPT + [LEFT/RIGHT]**: move between tracks
