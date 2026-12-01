@@ -334,6 +334,7 @@ void playbackClearTrackFX(PlaybackState* state, int trackIdx) {
 }
 
 static void resetInstrumentFX(PlaybackTrackState* track) {
+  track->note.fx[fxMLG].isOn = track->note.fx[fxMLN].isOn = 0;
   for (int i=fxMUV; i<=fxMLV; ++i) track->note.fx[i].isOn=0;
   for (int i=fxFPT; i<=fxFSU; ++i) track->note.fx[i].isOn=0;
   track->note.nativeFM = {};
@@ -481,7 +482,7 @@ void tableReadFX(PlaybackState* state, int trackIdx, struct PlaybackTableState* 
     if (fxType == fxSTA) fxType = fxSST;
     if (fxType >= fxTotalCount || fxType == fxRET || fxType == fxDEL ||
         fxType == fxOFF || fxType == fxKIL || fxType == fxNTH ||
-        (fxType >= fxMC1 && fxType <= fxMC4)) return;
+        (fxType >= fxMC1 && fxType <= fxMC4) || fxType == fxMLG || fxType == fxMLN) return;
     table->heldCommand[fxIdx] = fxType;
     auto& held = table->heldFX[fxIdx];
     if (fxType >= fxOAR && fxType <= fxLEN) {

@@ -429,6 +429,7 @@ void initFX(PlaybackState* state, int trackIdx, const FXCell* fx, PlaybackTableS
   if (fx->command == fxEUC || fx->command == fxREP || fx->command == fxRTO ||
       fx->command == fxNTH) return;
   if (tableState != NULL && (fx->command == fxSCL || fx->command == fxCRD)) return;
+  if (tableState != NULL && (fx->command == fxMLG || fx->command == fxMLN)) return;
 
   PlaybackTrackState* track = &state->tracks[trackIdx];
   const bool layerAccepts = track->note.instrument != EMPTY_VALUE_8 &&

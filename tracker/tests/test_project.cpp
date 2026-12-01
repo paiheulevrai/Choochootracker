@@ -125,6 +125,27 @@ TEST_CASE("Beads reverb settings survive save and load") {
   CHECK(loaded.beadsReverbHighpassCutoffHz == 900);
 }
 
+TEST_CASE("MIDI legato and length FX survive save and load") {
+  Project saved, loaded;
+  projectInit(&saved);
+  projectInit(&loaded);
+  fillFXNames();
+  saved.chipsCount = saved.tracksCount = 1;
+  saved.chipType = ChipType::AY;
+  std::strcpy(saved.pitchTable.name, "MIDI FX test");
+  saved.phrases[0].rows[0].note = 48;
+  saved.phrases[0].rows[0].fx[0] = {fxMLG, 0};
+  saved.phrases[0].rows[0].fx[1] = {fxMLN, 0xff};
+  const char* path = "build/tests/midi_fx_io.cct";
+  REQUIRE(projectSave(&saved, path) == 0);
+  INFO(projectFileError);
+  REQUIRE(projectLoad(&loaded, path) == 0);
+  CHECK(loaded.phrases[0].rows[0].fx[0].command == fxMLG);
+  CHECK(loaded.phrases[0].rows[0].fx[1].command == fxMLN);
+  CHECK(loaded.phrases[0].rows[0].fx[1].value == 0xff);
+  std::remove(path);
+}
+
 TEST_CASE("table volumes retain their level when loading old projects") {
   Project saved, loaded;
   projectInit(&saved); projectInit(&loaded);

@@ -1970,6 +1970,15 @@ For these offset FX, the value is interpreted as a signed `8-bit` relative chang
 | FX | Value | Meaning |
 |---|---|---|
 | `MC1`-`MC4` | `00-FF` | Sends a MIDI CC, rescaled to `0-127`. Which CC number each slot sends to is set per-instrument (`MC1 number`-`MC4 number` on the instrument screen), not by the FX itself - a slot with no number set is inert. |
+| `MLG` | `00-FF` | Hold this row's MIDI note until after the next note starts, enabling legato on a receiving synth configured for legato. The value is ignored. A repeated pitch on the same MIDI channel is released before retriggering it. |
+| `MLN` | `01-FF` | Release this row's MIDI note after this many tracker ticks. If it overlaps the next note, both notes remain held until their respective releases. `00` leaves the note length unchanged (normal note-off behavior). |
+
+These are phrase-row FX and apply to the note on that row, not subsequent notes.
+An explicit note-off or stop releases held MIDI notes. When combined on the
+same row, `MLG` holds the note until the next note starts even if `MLN` has
+already elapsed; otherwise `MLN` still determines its release. MIDI 1.0 does
+not identify separate instances of the same pitch on one channel: retriggering
+that pitch releases the earlier timed note first.
 
 ### Plaits FX
 

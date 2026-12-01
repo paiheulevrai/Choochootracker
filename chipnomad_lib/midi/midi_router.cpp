@@ -16,6 +16,13 @@ struct MidiRouterState {
   uint8_t noteActive[PROJECT_MAX_VOICE_OWNERS][CHORD_MAX_VOICES];
   uint8_t activeNote[PROJECT_MAX_VOICE_OWNERS][CHORD_MAX_VOICES];
   uint8_t activeChannel[PROJECT_MAX_VOICE_OWNERS][CHORD_MAX_VOICES];
+  uint8_t activeLegato[PROJECT_MAX_VOICE_OWNERS][CHORD_MAX_VOICES];
+  int activeLegatoCount;
+  struct TimedNote {
+    uint8_t remaining, owner, slot, active, waitNext;
+  } timedNotes[16][128];
+  int timedCount;
+  uint16_t timedOwnerCount[PROJECT_MAX_VOICE_OWNERS];
   // Per MIDI channel (not per track: two tracks can share a channel), so
   // Program Change/Bank Select are only (re-)sent when they'd actually
   // change what the receiving device is set to.
@@ -148,26 +155,147 @@ void midiRouterMasterTick(MidiRouterState* router, int playing, uint64_t dueMicr
 }
 
 void midiRouterEmitNoteOn(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint64_t dueMicros) {
+  midiRouterEmitNoteOnFX(router, trackIdx, slot, channel, note, velocity, 0, false, dueMicros);
+}
+
+static void clearCurrent(MidiRouterState* router, int owner, int slot) {
+  if (!router->noteActive[owner][slot]) return;
+  if (router->activeLegato[owner][slot]) --router->activeLegatoCount;
+  router->noteActive[owner][slot] = 0;
+}
+
+static void releaseTimed(MidiRouterState* router, uint8_t channel, uint8_t note, uint64_t dueMicros, bool delayed = true) {
+  auto& timed = router->timedNotes[channel][note];
+  if (!timed.active) return;
+  sendEvent(0x80, channel, note, 0, dueMicros, delayed);
+  if (router->noteActive[timed.owner][timed.slot] &&
+      router->activeChannel[timed.owner][timed.slot] == channel &&
+      router->activeNote[timed.owner][timed.slot] == note)
+    clearCurrent(router, timed.owner, timed.slot);
+  timed.active = 0;
+  --router->timedCount;
+  --router->timedOwnerCount[timed.owner];
+}
+
+void midiRouterAdvanceNotes(MidiRouterState* router, uint64_t dueMicros) {
+  if (!router || !g_backend || !router->timedCount) return;
+  for (int channel = 0; channel < 16; ++channel)
+    for (int note = 0; note < 128; ++note) {
+      auto& timed = router->timedNotes[channel][note];
+      if (!timed.active) continue;
+      if (timed.remaining) --timed.remaining;
+      if (!timed.remaining && !timed.waitNext)
+        releaseTimed(router, (uint8_t)channel, (uint8_t)note, dueMicros);
+    }
+}
+
+void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint8_t lengthTicks, bool legato, uint64_t dueMicros) {
   if (!router || !g_backend) return;
   if (trackIdx < 0 || trackIdx >= PROJECT_MAX_VOICE_OWNERS || slot < 0 || slot >= CHORD_MAX_VOICES) return;
+  channel &= 15;
+  note &= 127;
+  bool offAfterOn = false;
+  uint8_t oldChannel = 0, oldNote = 0;
+  if (router->timedNotes[channel][note].active)
+    releaseTimed(router, channel, note, dueMicros);
+  if (lengthTicks || legato || router->activeLegatoCount) {
+    bool released = false;
+    for (int owner = 0; owner < PROJECT_MAX_VOICE_OWNERS; ++owner)
+      for (int voice = 0; voice < CHORD_MAX_VOICES; ++voice) {
+        if (owner == trackIdx && voice == slot) continue;
+        if (router->noteActive[owner][voice] && router->activeChannel[owner][voice] == channel &&
+            router->activeNote[owner][voice] == note &&
+            (lengthTicks || legato || router->activeLegato[owner][voice])) {
+          if (!released) sendEvent(0x80, channel, note, 0, dueMicros);
+          released = true;
+          clearCurrent(router, owner, voice);
+        }
+      }
+  }
   // A slot retriggering without an intervening release (e.g. a chord voice
   // reused for a new note) must release the old note first, or it would be
   // silently overwritten below and left stuck on the external device.
   if (router->noteActive[trackIdx][slot]) {
-    sendEvent(0x80, router->activeChannel[trackIdx][slot], router->activeNote[trackIdx][slot], 0, dueMicros);
+    oldChannel = router->activeChannel[trackIdx][slot];
+    oldNote = router->activeNote[trackIdx][slot];
+    auto& previous = router->timedNotes[oldChannel][oldNote];
+    if (previous.active && previous.owner == trackIdx && previous.slot == slot) {
+      previous.waitNext = 0;
+      if (!previous.remaining) offAfterOn = true;
+    } else if (router->activeLegato[trackIdx][slot] &&
+               (oldChannel != channel || oldNote != note)) {
+      offAfterOn = true;
+    } else {
+      sendEvent(0x80, oldChannel, oldNote, 0, dueMicros);
+    }
   }
   sendEvent(0x90, channel, note, velocity, dueMicros);
+  if (offAfterOn) {
+    if (router->timedNotes[oldChannel][oldNote].active)
+      releaseTimed(router, oldChannel, oldNote, dueMicros);
+    else
+      sendEvent(0x80, oldChannel, oldNote, 0, dueMicros);
+  }
+  clearCurrent(router, trackIdx, slot);
   router->activeNote[trackIdx][slot] = note;
   router->activeChannel[trackIdx][slot] = channel;
   router->noteActive[trackIdx][slot] = 1;
+  router->activeLegato[trackIdx][slot] = legato;
+  if (legato) ++router->activeLegatoCount;
+  if (lengthTicks) {
+    router->timedNotes[channel][note] = {lengthTicks, (uint8_t)trackIdx, (uint8_t)slot, 1, (uint8_t)legato};
+    ++router->timedCount;
+    ++router->timedOwnerCount[trackIdx];
+  }
 }
 
 void midiRouterEmitNoteOff(MidiRouterState* router, int trackIdx, int slot, uint64_t dueMicros) {
   if (!router || !g_backend) return;
   if (trackIdx < 0 || trackIdx >= PROJECT_MAX_VOICE_OWNERS || slot < 0 || slot >= CHORD_MAX_VOICES) return;
-  if (!router->noteActive[trackIdx][slot]) return;
-  sendEvent(0x80, router->activeChannel[trackIdx][slot], router->activeNote[trackIdx][slot], 0, dueMicros);
-  router->noteActive[trackIdx][slot] = 0;
+  if (router->timedOwnerCount[trackIdx]) {
+    for (int channel = 0; channel < 16; ++channel)
+      for (int note = 0; note < 128; ++note) {
+        const auto& timed = router->timedNotes[channel][note];
+        if (timed.active && timed.owner == trackIdx && timed.slot == slot)
+          releaseTimed(router, (uint8_t)channel, (uint8_t)note, dueMicros);
+      }
+  }
+  if (router->noteActive[trackIdx][slot]) {
+    sendEvent(0x80, router->activeChannel[trackIdx][slot], router->activeNote[trackIdx][slot], 0, dueMicros);
+    clearCurrent(router, trackIdx, slot);
+  }
+}
+
+void midiRouterReleaseOwner(MidiRouterState* router, int trackIdx, uint64_t dueMicros) {
+  if (!router || !g_backend || trackIdx < 0 || trackIdx >= PROJECT_MAX_VOICE_OWNERS) return;
+  if (router->timedOwnerCount[trackIdx]) {
+    for (int channel = 0; channel < 16; ++channel)
+      for (int note = 0; note < 128; ++note) {
+        const auto& timed = router->timedNotes[channel][note];
+        if (timed.active && timed.owner == trackIdx)
+          releaseTimed(router, (uint8_t)channel, (uint8_t)note, dueMicros);
+      }
+  }
+  for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot) {
+    if (!router->noteActive[trackIdx][slot]) continue;
+    sendEvent(0x80, router->activeChannel[trackIdx][slot], router->activeNote[trackIdx][slot], 0, dueMicros);
+    clearCurrent(router, trackIdx, slot);
+  }
+}
+
+void midiRouterReleaseUnusedSlot(MidiRouterState* router, int trackIdx, int slot, uint64_t dueMicros) {
+  if (!router || !g_backend || trackIdx < 0 || trackIdx >= PROJECT_MAX_VOICE_OWNERS ||
+      slot < 0 || slot >= CHORD_MAX_VOICES || !router->noteActive[trackIdx][slot]) return;
+  uint8_t channel = router->activeChannel[trackIdx][slot];
+  uint8_t note = router->activeNote[trackIdx][slot];
+  auto& timed = router->timedNotes[channel][note];
+  if (timed.active && timed.owner == trackIdx && timed.slot == slot) {
+    timed.waitNext = 0;
+    if (!timed.remaining) releaseTimed(router, channel, note, dueMicros);
+  } else {
+    sendEvent(0x80, channel, note, 0, dueMicros);
+    clearCurrent(router, trackIdx, slot);
+  }
 }
 
 void midiRouterEmitProgramBank(MidiRouterState* router, uint8_t channel, uint8_t program, uint8_t bankHigh, uint8_t bankLow, uint64_t dueMicros) {
@@ -200,11 +328,16 @@ void midiRouterPanic(MidiRouterState* router) {
   if (g_backend->flushOutputQueue) g_backend->flushOutputQueue(g_backend->userdata);
   uint64_t now = g_backend->nowMicros ? g_backend->nowMicros(g_backend->userdata) : 0;
   if (router->masterRunning.exchange(false)) sendEvent(0xfc, 0, 0, 0, now, false);
+  if (router->timedCount) {
+    for (int channel = 0; channel < 16; ++channel)
+      for (int note = 0; note < 128; ++note)
+        releaseTimed(router, (uint8_t)channel, (uint8_t)note, now, false);
+  }
   for (int trackIdx = 0; trackIdx < PROJECT_MAX_VOICE_OWNERS; ++trackIdx) {
     for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot) {
       if (!router->noteActive[trackIdx][slot]) continue;
       sendEvent(0x80, router->activeChannel[trackIdx][slot], router->activeNote[trackIdx][slot], 0, now, false);
-      router->noteActive[trackIdx][slot] = 0;
+      clearCurrent(router, trackIdx, slot);
     }
   }
   // Final fallback, unconditionally on every channel: cheap insurance
