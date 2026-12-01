@@ -360,6 +360,7 @@ static int loadInstrumentAChChid(FILE* file, Instrument* instrument) {
 
 static int loadInstrumentMidi(FILE* file, Instrument* instrument) {
   InstrumentMidi* m = &instrument->chip.midi;
+  m->noteLength = EMPTY_VALUE_16;
   while (1) {
     char* line = peekLine(file);
     if (line == NULL || line[0] == '#') return 0;
@@ -371,6 +372,15 @@ static int loadInstrumentMidi(FILE* file, Instrument* instrument) {
     else if (strncmp(line, "- CC2 number: ", 14) == 0) sscanf(line, "- CC2 number: %hhu", &m->ccNumber[1]);
     else if (strncmp(line, "- CC3 number: ", 14) == 0) sscanf(line, "- CC3 number: %hhu", &m->ccNumber[2]);
     else if (strncmp(line, "- CC4 number: ", 14) == 0) sscanf(line, "- CC4 number: %hhu", &m->ccNumber[3]);
+    else if (strncmp(line, "- Note length: ", 15) == 0) {
+      unsigned value;
+      char extra;
+      if (sscanf(line + 15, "%u %c", &value, &extra) != 1 || (value > 255 && value != EMPTY_VALUE_16)) {
+        snprintf(projectFileError, sizeof(projectFileError), "Invalid MIDI note length");
+        return 1;
+      }
+      m->noteLength = (uint16_t)value;
+    }
     consumeLine(file);
   }
 }
@@ -1029,6 +1039,7 @@ static int saveInstrumentMidi(FILE* file, Instrument* instrument) {
   fprintf(file, "- CC2 number: %hhu\n", m->ccNumber[1]);
   fprintf(file, "- CC3 number: %hhu\n", m->ccNumber[2]);
   fprintf(file, "- CC4 number: %hhu\n", m->ccNumber[3]);
+  fprintf(file, "- Note length: %hu\n", m->noteLength);
   return 0;
 }
 

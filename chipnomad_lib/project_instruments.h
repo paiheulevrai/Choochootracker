@@ -488,6 +488,7 @@ struct InstrumentMidi {
   // number is fixed per instrument here and the per-row FX just carries the
   // value (0-255, rescaled to 0-127 on send) - same idea as Braids' BTM/BCL.
   uint8_t ccNumber[4];
+  uint16_t noteLength; // 0-255 ticks, or EMPTY_VALUE_16 for legacy note-off behavior
 };
 
 // Optional tracker VCA around a native FM patch. Native operator envelopes stay

@@ -2917,9 +2917,10 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
             velocity = velocity * (track->note.layerGainActive ? track->note.volume1 : 255) / 255;
             const auto& length = track->note.fx[fxMLN];
             const auto& legato = track->note.fx[fxMLG];
+            int lengthTicks = length.isOn ? length.fxValue :
+              midiParams->noteLength == EMPTY_VALUE_16 ? -1 : midiParams->noteLength;
             midiRouterEmitNoteOnFX(state->midiRouter, trackIdx, slot, channel, (uint8_t)midiNote,
-                                  (uint8_t)velocity, length.isOn ? length.fxValue : 0,
-                                  legato.isOn, dueMicros);
+                                  (uint8_t)velocity, lengthTicks, legato.isOn, dueMicros);
           }
         }
         if (track->note.noteTriggered)

@@ -343,9 +343,9 @@ TEST_CASE("MIDI legato releases the previous note after the next note on") {
   resetFake();
   midiRouterSetBackend(&kFakeBackend);
   MidiRouterState* router = midiRouterCreate();
-  midiRouterEmitNoteOnFX(router, 0, 0, 2, 60, 100, 0, true, 0);
+  midiRouterEmitNoteOnFX(router, 0, 0, 2, 60, 100, -1, true, 0);
   g_sent.clear();
-  midiRouterEmitNoteOnFX(router, 0, 0, 2, 64, 100, 0, false, 0);
+  midiRouterEmitNoteOnFX(router, 0, 0, 2, 64, 100, -1, false, 0);
   REQUIRE(g_sent.size() == 2);
   CHECK(g_sent[0].type == 0x90);
   CHECK(g_sent[0].data1 == 64);
@@ -420,6 +420,27 @@ TEST_CASE("MIDI combined length and legato waits for both conditions") {
   midiRouterDestroy(router);
 }
 
+TEST_CASE("Unlimited MIDI notes survive ticks and later notes until explicit release") {
+  resetFake();
+  midiRouterSetBackend(&kFakeBackend);
+  MidiRouterState* router = midiRouterCreate();
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 0, true, 0);
+  for (int tick = 0; tick < 256; ++tick) midiRouterAdvanceNotes(router, 0);
+  g_sent.clear();
+  midiRouterEmitNoteOn(router, 0, 0, 0, 64, 100, 0);
+  REQUIRE(g_sent.size() == 1);
+  CHECK(g_sent[0].type == 0x90);
+  g_sent.clear();
+  midiRouterPanic(router);
+  int noteOffs = 0;
+  for (const auto& event : g_sent) if (event.type == 0x80) ++noteOffs;
+  CHECK(noteOffs == 2);
+  g_sent.clear();
+  midiRouterAdvanceNotes(router, 0);
+  CHECK(g_sent.empty());
+  midiRouterDestroy(router);
+}
+
 TEST_CASE("MIDI explicit note off clears overlapping notes across channels") {
   resetFake();
   midiRouterSetBackend(&kFakeBackend);
@@ -490,8 +511,8 @@ TEST_CASE("A legato chord's shared pitch is not cut by a later slot release") {
   resetFake();
   midiRouterSetBackend(&kFakeBackend);
   MidiRouterState* router = midiRouterCreate();
-  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, 0, true, 0);
-  midiRouterEmitNoteOnFX(router, 0, 1, 0, 64, 100, 0, true, 0);
+  midiRouterEmitNoteOnFX(router, 0, 0, 0, 60, 100, -1, true, 0);
+  midiRouterEmitNoteOnFX(router, 0, 1, 0, 64, 100, -1, true, 0);
   g_sent.clear();
   midiRouterEmitNoteOn(router, 0, 0, 0, 64, 100, 0);
   midiRouterEmitNoteOn(router, 0, 1, 0, 67, 100, 0);

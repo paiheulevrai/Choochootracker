@@ -19,9 +19,10 @@ struct MidiRouterState {
   uint8_t activeLegato[PROJECT_MAX_VOICE_OWNERS][CHORD_MAX_VOICES];
   int activeLegatoCount;
   struct TimedNote {
-    uint8_t remaining, owner, slot, active, waitNext;
+    uint8_t remaining, owner, slot, active, waitNext, unlimited;
   } timedNotes[16][128];
   int timedCount;
+  int tickingCount;
   uint16_t timedOwnerCount[PROJECT_MAX_VOICE_OWNERS];
   // Per MIDI channel (not per track: two tracks can share a channel), so
   // Program Change/Bank Select are only (re-)sent when they'd actually
@@ -155,7 +156,7 @@ void midiRouterMasterTick(MidiRouterState* router, int playing, uint64_t dueMicr
 }
 
 void midiRouterEmitNoteOn(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint64_t dueMicros) {
-  midiRouterEmitNoteOnFX(router, trackIdx, slot, channel, note, velocity, 0, false, dueMicros);
+  midiRouterEmitNoteOnFX(router, trackIdx, slot, channel, note, velocity, -1, false, dueMicros);
 }
 
 static void clearCurrent(MidiRouterState* router, int owner, int slot) {
@@ -174,22 +175,23 @@ static void releaseTimed(MidiRouterState* router, uint8_t channel, uint8_t note,
     clearCurrent(router, timed.owner, timed.slot);
   timed.active = 0;
   --router->timedCount;
+  if (!timed.unlimited) --router->tickingCount;
   --router->timedOwnerCount[timed.owner];
 }
 
 void midiRouterAdvanceNotes(MidiRouterState* router, uint64_t dueMicros) {
-  if (!router || !g_backend || !router->timedCount) return;
+  if (!router || !g_backend || !router->tickingCount) return;
   for (int channel = 0; channel < 16; ++channel)
     for (int note = 0; note < 128; ++note) {
       auto& timed = router->timedNotes[channel][note];
-      if (!timed.active) continue;
+      if (!timed.active || timed.unlimited) continue;
       if (timed.remaining) --timed.remaining;
       if (!timed.remaining && !timed.waitNext)
         releaseTimed(router, (uint8_t)channel, (uint8_t)note, dueMicros);
     }
 }
 
-void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint8_t lengthTicks, bool legato, uint64_t dueMicros) {
+void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, int lengthTicks, bool legato, uint64_t dueMicros) {
   if (!router || !g_backend) return;
   if (trackIdx < 0 || trackIdx >= PROJECT_MAX_VOICE_OWNERS || slot < 0 || slot >= CHORD_MAX_VOICES) return;
   channel &= 15;
@@ -198,14 +200,14 @@ void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uin
   uint8_t oldChannel = 0, oldNote = 0;
   if (router->timedNotes[channel][note].active)
     releaseTimed(router, channel, note, dueMicros);
-  if (lengthTicks || legato || router->activeLegatoCount) {
+  if (lengthTicks >= 0 || legato || router->activeLegatoCount) {
     bool released = false;
     for (int owner = 0; owner < PROJECT_MAX_VOICE_OWNERS; ++owner)
       for (int voice = 0; voice < CHORD_MAX_VOICES; ++voice) {
         if (owner == trackIdx && voice == slot) continue;
         if (router->noteActive[owner][voice] && router->activeChannel[owner][voice] == channel &&
             router->activeNote[owner][voice] == note &&
-            (lengthTicks || legato || router->activeLegato[owner][voice])) {
+            (lengthTicks >= 0 || legato || router->activeLegato[owner][voice])) {
           if (!released) sendEvent(0x80, channel, note, 0, dueMicros);
           released = true;
           clearCurrent(router, owner, voice);
@@ -221,7 +223,7 @@ void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uin
     auto& previous = router->timedNotes[oldChannel][oldNote];
     if (previous.active && previous.owner == trackIdx && previous.slot == slot) {
       previous.waitNext = 0;
-      if (!previous.remaining) offAfterOn = true;
+      if (!previous.remaining && !previous.unlimited) offAfterOn = true;
     } else if (router->activeLegato[trackIdx][slot] &&
                (oldChannel != channel || oldNote != note)) {
       offAfterOn = true;
@@ -242,9 +244,10 @@ void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uin
   router->noteActive[trackIdx][slot] = 1;
   router->activeLegato[trackIdx][slot] = legato;
   if (legato) ++router->activeLegatoCount;
-  if (lengthTicks) {
-    router->timedNotes[channel][note] = {lengthTicks, (uint8_t)trackIdx, (uint8_t)slot, 1, (uint8_t)legato};
+  if (lengthTicks >= 0) {
+    router->timedNotes[channel][note] = {(uint8_t)lengthTicks, (uint8_t)trackIdx, (uint8_t)slot, 1, (uint8_t)legato, (uint8_t)(lengthTicks == 0)};
     ++router->timedCount;
+    if (lengthTicks) ++router->tickingCount;
     ++router->timedOwnerCount[trackIdx];
   }
 }
@@ -291,7 +294,7 @@ void midiRouterReleaseUnusedSlot(MidiRouterState* router, int trackIdx, int slot
   auto& timed = router->timedNotes[channel][note];
   if (timed.active && timed.owner == trackIdx && timed.slot == slot) {
     timed.waitNext = 0;
-    if (!timed.remaining) releaseTimed(router, channel, note, dueMicros);
+    if (!timed.remaining && !timed.unlimited) releaseTimed(router, channel, note, dueMicros);
   } else {
     sendEvent(0x80, channel, note, 0, dueMicros);
     clearCurrent(router, trackIdx, slot);

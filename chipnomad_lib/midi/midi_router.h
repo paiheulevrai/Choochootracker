@@ -136,7 +136,8 @@ void midiRouterMasterTick(MidiRouterState* router, int playing, uint64_t dueMicr
 // itself, only bookkeeping plus backend->scheduleOutput, which the backend
 // contract requires to be equally non-blocking.
 void midiRouterEmitNoteOn(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint64_t dueMicros);
-void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, uint8_t lengthTicks, bool legato, uint64_t dueMicros);
+// lengthTicks: -1 uses normal note-off behavior, 0 holds until explicit release.
+void midiRouterEmitNoteOnFX(MidiRouterState* router, int trackIdx, int slot, uint8_t channel, uint8_t note, uint8_t velocity, int lengthTicks, bool legato, uint64_t dueMicros);
 void midiRouterAdvanceNotes(MidiRouterState* router, uint64_t dueMicros);
 void midiRouterReleaseUnusedSlot(MidiRouterState* router, int trackIdx, int slot, uint64_t dueMicros);
 void midiRouterReleaseOwner(MidiRouterState* router, int trackIdx, uint64_t dueMicros);

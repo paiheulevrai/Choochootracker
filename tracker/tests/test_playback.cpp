@@ -1225,6 +1225,75 @@ TEST_CASE("MIDI length FX reaches both Layer children and survives until their d
   CHECK(g_sentMidiEvents[3].data1 == 60);
 }
 
+TEST_CASE("MIDI instrument note length defaults and row overrides") {
+  midiRouterSetBackend(&kFakeMidiBackend);
+  struct RestoreBackend { ~RestoreBackend() { midiRouterSetBackend(nullptr); } } restore;
+  g_sentMidiEvents.clear();
+  PlaybackFixture fixture;
+  auto* state = fixture.state;
+  auto& project = state->project;
+  getInstrumentFunctions(InstrumentType::Midi).init(&project.instruments[0]);
+  project.song[0][0] = 0;
+  project.chains[0].rows[0].phrase = 0;
+  for (auto& speed : project.grooves[0].speed) speed = 2;
+  auto& first = project.phrases[0].rows[0];
+  first.note = 48;
+  first.instrument = 0;
+  project.phrases[0].rows[1].note = 52;
+  project.phrases[0].rows[2].note = NOTE_OFF;
+  bool unlimited = false;
+  SUBCASE("instrument length") { project.instruments[0].chip.midi.noteLength = 1; }
+  SUBCASE("row length overrides instrument") {
+    project.instruments[0].chip.midi.noteLength = 1;
+    first.fx[0] = {fxMLN, 2};
+  }
+  SUBCASE("unlimited instrument length") {
+    project.instruments[0].chip.midi.noteLength = 0;
+    unlimited = true;
+  }
+  SUBCASE("MLN 00 overrides instrument length") {
+    project.instruments[0].chip.midi.noteLength = 1;
+    first.fx[0] = {fxMLN, 0};
+    unlimited = true;
+  }
+  REQUIRE(chipnomadQueueProjectRefresh(state));
+  REQUIRE(chipnomadQueuePlaybackStartSong(state, 0, 0, 1));
+  std::vector<float> audio(882 * 2);
+  chipnomadRender(state, audio.data(), 882);
+  REQUIRE(g_sentMidiEvents.size() == 1);
+  CHECK(g_sentMidiEvents[0].type == 0x90);
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  if (!unlimited && first.fx[0].command != fxMLN) {
+    REQUIRE(g_sentMidiEvents.size() == 1);
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    g_sentMidiEvents.clear();
+  } else CHECK(g_sentMidiEvents.empty());
+  chipnomadRender(state, audio.data(), 882);
+  if (!unlimited && first.fx[0].command == fxMLN) {
+    REQUIRE(g_sentMidiEvents.size() == 2);
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    CHECK(g_sentMidiEvents[1].type == 0x90);
+  } else {
+    REQUIRE(g_sentMidiEvents.size() == 1);
+    CHECK(g_sentMidiEvents[0].type == 0x90);
+  }
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  if (project.instruments[0].chip.midi.noteLength == 1) {
+    REQUIRE(g_sentMidiEvents.size() == 1);
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    CHECK(g_sentMidiEvents[0].data1 == 64);
+  } else CHECK(g_sentMidiEvents.empty());
+  g_sentMidiEvents.clear();
+  chipnomadRender(state, audio.data(), 882);
+  if (unlimited) {
+    REQUIRE(g_sentMidiEvents.size() == (project.instruments[0].chip.midi.noteLength == 0 ? 2 : 1));
+    CHECK(g_sentMidiEvents[0].type == 0x80);
+    CHECK(g_sentMidiEvents[0].data1 == 60);
+  } else CHECK(g_sentMidiEvents.empty());
+}
+
 TEST_CASE("Switching away from MIDI releases overlapping timed notes") {
   midiRouterSetBackend(&kFakeMidiBackend);
   struct RestoreBackend { ~RestoreBackend() { midiRouterSetBackend(nullptr); } } restore;
