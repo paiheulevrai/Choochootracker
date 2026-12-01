@@ -46,6 +46,57 @@ REPO_KEY=<key-id> bash packaging/sndstation/repo-dev.sh \
 This only writes local repository files. A public HTTPS URL, the public key,
 and SNDStation's vendor vetting are still required before distribution.
 
+## PS4 homebrew (experimental, jailbroken consoles only)
+
+Built with the [OpenOrbis PS4 toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
+on Linux. Use the `toolchain-llvm-18.tar.gz` asset of the latest release (the git
+checkout has no binaries in `bin/linux`), plus the system `clang` and `ld.lld`.
+The toolchain ships `libSDL2.a`, `libSceAudioOut` and `libScePad`.
+
+```bash
+export OO_PS4_TOOLCHAIN=/path/to/PS4Toolchain
+# PkgTool.Core is a .NET single-file bundle that extracts itself under $HOME;
+# point it somewhere writable if HOME is not.
+export DOTNET_BUNDLE_EXTRACT_BASE_DIR=/path/to/dotnet-cache
+cd tracker
+make -j4 -f Makefile.ps4 ps4-pkg
+```
+
+The result is `releases/ChooChooTracker-<date>-<version>-PS4.pkg` (about 84 MB,
+installed with GoldHEN). `make -f Makefile.ps4 ps4` builds `eboot.bin` only.
+
+Like the web build, this target only needs SDL2: no RtMidi, ALSA or Ableton
+Link (the Link stub backend is selected automatically). All PS4 specific code
+lives in `tracker/platforms/ps4/`; the shared sources only carry small
+`PS4_BUILD` hooks. Notes:
+
+- The OpenOrbis headers are musl based: build with `-std=gnu++17` (strict
+  `-std=c++17` hides `nanosleep`/`locale_t`) and put `include/c++/v1` before
+  `include` so libc++'s math wrapper provides the float overloads.
+- The console refuses `chdir()` and has no `/tmp`. `ps4_runtime.cpp` is linked
+  with `--wrap` (list in `PS4_WRAPPED`): relative paths resolve against the
+  workspace `/data/choochootracker`, and `tmpfile()` (used to read `.cct`
+  archives) creates an unlinked file there.
+- `malloc` returns zeroed memory and locals are zeroed
+  (`-ftrivial-auto-var-init=zero`). Without it a pitch drifted upward during
+  playback on the console: some state is read before it is written and relied
+  on fresh zero pages. The field was not identified; fixing it in the engine
+  would make both workarounds unnecessary.
+- Bundled data is packed in `assets/common` of the package (read-only `/app0`)
+  and copied into the workspace at launch (`ps4_assets.cpp`).
+- The SDL backend plays 48 kHz only, in fixed grains: `ps4_audio.cpp` opens the
+  device at 48 kHz with a 256-512 frame buffer and converts the engine output
+  (linear interpolation) so the sample rate and buffer settings still work.
+- The tracker grid uses 90% of the screen (TV overscan), configurable in
+  `safe_area.txt`. The pad is read as a raw joystick (libScePad button order,
+  table in `corelib_mainloop.cpp`).
+- Leave through `ps4Exit()` (`sceSystemServiceLoadExec("exit")`): a raw
+  `_exit()` or returning from `main` makes the console report a crash.
+- `packaging/ps4/make-gp4.sh` writes the gp4 itself: `create-gp4` breaks on
+  file names with spaces.
+- Errors (copy failures) are written to `/data/choochootracker/log.txt`. SDL's
+  own log prints nothing in this port.
+
 ## Windows
 
 Use the Windows wrapper; it keeps MSYS2's home and temporary files inside

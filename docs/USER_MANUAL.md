@@ -386,6 +386,34 @@ Allow microphone access when using sampler audio recording. This platform
 remains experimental pending community testing of Finder, Retina, real audio
 and recording, MIDI and Ableton Link on both Mac architectures.
 
+### PlayStation 4 (experimental, jailbroken consoles only)
+
+Install `ChooChooTracker-<date>-<version>-PS4.pkg` with GoldHEN (or any
+homebrew package installer) and start **ChooChooTracker** from the home
+screen. It runs only on a jailbroken console and is unofficial. Use the
+controller: the D-pad and sticks move, Cross is **A/EDIT**, Circle is **B/OPT**,
+Options is **START/PLAY**, the touch pad button is **SELECT/SHIFT**, L1 and
+L2/R2 are the Live and Motion controls. Mappings can be changed in
+**Settings > Controls > Key mapping**. Quit from the menu to return to the home
+screen.
+
+Settings, autosave, projects, samples and bundled resources are stored in
+`/data/choochootracker`. Missing resources are copied there at launch without
+replacing existing files. Back up this directory; reinstalling the package does
+not delete it. Project archives (`.cct` with samples) load like on other
+platforms.
+
+TVs often crop the edges of the picture. The tracker uses 90% of the screen by
+default; change the percentage (50 to 100) in
+`/data/choochootracker/safe_area.txt` and restart.
+
+The console plays 48 kHz only: the **Sample rate** setting changes the quality
+of the sound, not its pitch, and the hardware buffer is kept between 256 and
+512 frames whatever the **Buffer size** setting. MIDI, Ableton Link and audio
+input are not available. Copy errors are written to
+`/data/choochootracker/log.txt`; a run without errors leaves the previous file
+untouched.
+
 ### Web
 
 The browser version refreshes its display at about 30 FPS and uses a fixed

@@ -2,6 +2,9 @@
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <cstring>
+#ifdef PS4_BUILD
+#include "../ps4/ps4_audio.h"
+#endif
 #ifdef MIYOOPORTS_BUILD
 #include <cmath>
 #include <cstdlib>
@@ -143,6 +146,9 @@ int audioSetup(AudioCallback* audioCallback, int sampleRate, int bufferSize) {
   spec.samples = bufferSize;
   spec.callback = sdlAudioCallback;
   spec.userdata = (void *)audioCallback;
+#ifdef PS4_BUILD
+  ps4AudioConfigure(&spec, audioCallback, sampleRate, bufferSize);
+#endif
 
   int opened;
   if (selectedOutputName[0]) {
