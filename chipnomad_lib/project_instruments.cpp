@@ -505,6 +505,7 @@ static int initMidiInstrument(Instrument* instrument) {
   m->bankHigh = EMPTY_VALUE_8;
   m->bankLow = EMPTY_VALUE_8;
   for (int i = 0; i < 4; ++i) m->ccNumber[i] = EMPTY_VALUE_8;
+  m->noteLength = EMPTY_VALUE_16;
   return 0;
 }
 static int freeMidiInstrument(Instrument* instrument) { freeCommon(instrument); return 0; }

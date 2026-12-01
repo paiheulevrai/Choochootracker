@@ -1187,6 +1187,8 @@ Layer presets store instrument slot numbers, not copies of the selected instrume
 
 **Program** and **Bank high/low** (CC0/CC32) are optional - shown as `--` when off, `Clear` toggles a field off and remembers its value. When set, they are sent once, right before the next note, whenever they differ from what that channel was last told (not before every note, which would retrigger the receiving device's own envelopes/patch).
 
+**Note length** sets the default MIDI note duration in tracker ticks (`01-FF`). `00` holds notes until an explicit note-off or stop; `--` keeps the original behavior, releasing a note when its slot is reused. Use `Tap` to enable the field and `Clear` to restore `--`. The `MLN` row FX overrides this setting for that note.
+
 **MC1 number**-**MC4 number** pick which CC number (`00-7F`) each of the four MC1-MC4 row FX sends to - see [MIDI Out FX](#midi-out-fx). Also `--`/optional; a slot left unset makes its FX inert.
 
 ### Subtractive engines
@@ -1971,12 +1973,13 @@ For these offset FX, the value is interpreted as a signed `8-bit` relative chang
 |---|---|---|
 | `MC1`-`MC4` | `00-FF` | Sends a MIDI CC, rescaled to `0-127`. Which CC number each slot sends to is set per-instrument (`MC1 number`-`MC4 number` on the instrument screen), not by the FX itself - a slot with no number set is inert. |
 | `MLG` | `00-FF` | Hold this row's MIDI note until after the next note starts, enabling legato on a receiving synth configured for legato. The value is ignored. A repeated pitch on the same MIDI channel is released before retriggering it. |
-| `MLN` | `01-FF` | Release this row's MIDI note after this many tracker ticks. If it overlaps the next note, both notes remain held until their respective releases. `00` leaves the note length unchanged (normal note-off behavior). |
+| `MLN` | `00-FF` | Override the instrument's note length for this row. `01-FF` releases the note after that many tracker ticks; `00` holds it until an explicit note-off or stop. Overlapping notes remain held until their respective releases. |
 
 These are phrase-row FX and apply to the note on that row, not subsequent notes.
 An explicit note-off or stop releases held MIDI notes. When combined on the
 same row, `MLG` holds the note until the next note starts even if `MLN` has
-already elapsed; otherwise `MLN` still determines its release. MIDI 1.0 does
+already elapsed; otherwise `MLN` still determines its release. `MLN 00` holds
+the note until explicit release even when `MLG` is present. MIDI 1.0 does
 not identify separate instances of the same pitch on one channel: retriggering
 that pitch releases the earlier timed note first.
 

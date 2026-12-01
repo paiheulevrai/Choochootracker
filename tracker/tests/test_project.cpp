@@ -146,6 +146,48 @@ TEST_CASE("MIDI legato and length FX survive save and load") {
   std::remove(path);
 }
 
+TEST_CASE("MIDI default note length survives project and preset save and old files") {
+  auto saved = std::make_unique<Project>();
+  auto loaded = std::make_unique<Project>();
+  projectInit(saved.get());
+  projectInit(loaded.get());
+  saved->chipsCount = saved->tracksCount = 1;
+  saved->chipType = ChipType::AY;
+  std::strcpy(saved->pitchTable.name, "MIDI length");
+  getInstrumentFunctions(InstrumentType::Midi).init(&saved->instruments[0]);
+  const char* preset = "build/tests/midi_length.cni";
+  const char* song = "build/tests/midi_length.cct";
+  for (int length : {0, 1, 255}) {
+    saved->instruments[0].chip.midi.noteLength = length;
+    REQUIRE(instrumentSave(saved.get(), preset, 0) == 0);
+    REQUIRE(instrumentLoad(loaded.get(), preset, 1) == 0);
+    CHECK(loaded->instruments[1].chip.midi.noteLength == length);
+    REQUIRE(projectSave(saved.get(), song) == 0);
+    REQUIRE(projectLoad(loaded.get(), song) == 0);
+    CHECK(loaded->instruments[0].chip.midi.noteLength == length);
+  }
+  std::ifstream input(preset);
+  std::string contents((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+  input.close();
+  const auto pos = contents.find("- Note length: ");
+  REQUIRE(pos != std::string::npos);
+  contents.erase(pos, contents.find('\n', pos) - pos + 1);
+  std::ofstream output(preset, std::ios::trunc);
+  output << contents;
+  output.close();
+  REQUIRE(instrumentLoad(loaded.get(), preset, 1) == 0);
+  CHECK(loaded->instruments[1].chip.midi.noteLength == EMPTY_VALUE_16);
+  contents.insert(pos, "- Note length: 256\n");
+  std::ofstream invalid(preset, std::ios::trunc);
+  invalid << contents;
+  invalid.close();
+  CHECK(instrumentLoad(loaded.get(), preset, 1) != 0);
+  std::remove(preset);
+  std::remove(song);
+  projectFree(saved.get());
+  projectFree(loaded.get());
+}
+
 TEST_CASE("table volumes retain their level when loading old projects") {
   Project saved, loaded;
   projectInit(&saved); projectInit(&loaded);

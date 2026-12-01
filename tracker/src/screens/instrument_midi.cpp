@@ -16,6 +16,7 @@
 
 static uint8_t lastProgram = 0, lastBankHigh = 0, lastBankLow = 0;
 static uint8_t lastCCNumber[4] = {0, 0, 0, 0};
+static uint16_t lastNoteLength = 0;
 
 static int columns(int row) { return row < 3 ? instrumentCommonColumnCount(row) : 1; }
 
@@ -26,6 +27,7 @@ static void drawStatic(void) {
   gfxPrint(0, 7, "Program");
   gfxPrint(0, 8, "Bank high (CC0)");
   gfxPrint(0, 9, "Bank low (CC32)");
+  gfxPrint(0, 10, "Note length");
   gfxSetFgColor(appSettings.colorScheme.textTitles);
   gfxPrint(0, 11, "CC row FX");
   gfxSetFgColor(appSettings.colorScheme.textLabel);
@@ -35,7 +37,7 @@ static void drawStatic(void) {
   gfxPrint(0, 15, "MC4 number");
 }
 
-static int fieldLine(int row) { return row <= 6 ? row + 3 : row + 5; }
+static int fieldLine(int row) { return row <= 7 ? row + 3 : row + 4; }
 
 static void drawCursor(int col, int row) {
   if (row < 3) { instrumentCommonDrawCursor(col, row); return; }
@@ -52,7 +54,8 @@ static void drawField(int col, int row, CellState state) {
   else if (row == 4) gfxPrint(17, y, byteToHexOrEmpty(m->program));
   else if (row == 5) gfxPrint(17, y, byteToHexOrEmpty(m->bankHigh));
   else if (row == 6) gfxPrint(17, y, byteToHexOrEmpty(m->bankLow));
-  else gfxPrint(17, y, byteToHexOrEmpty(m->ccNumber[row - 7]));
+  else if (row == 7) gfxPrint(17, y, m->noteLength == EMPTY_VALUE_16 ? "--" : byteToHex((uint8_t)m->noteLength));
+  else gfxPrint(17, y, byteToHexOrEmpty(m->ccNumber[row - 8]));
 }
 
 static int onEdit(int col, int row, CellEditAction action) {
@@ -67,8 +70,10 @@ static int onEdit(int col, int row, CellEditAction action) {
     ok = edit8withLimit(action, &m->bankHigh, &lastBankHigh, 16, 127);
   } else if (row == 6) {
     ok = edit8withLimit(action, &m->bankLow, &lastBankLow, 16, 127);
+  } else if (row == 7) {
+    ok = edit16withLimit(action, &m->noteLength, &lastNoteLength, 16, 255);
   } else {
-    int slot = row - 7;
+    int slot = row - 8;
     ok = edit8withLimit(action, &m->ccNumber[slot], &lastCCNumber[slot], 16, 127);
   }
   if (ok) { projectModified = 1; screenFullRedraw(&screenInstrumentMidi); }
@@ -76,7 +81,7 @@ static int onEdit(int col, int row, CellEditAction action) {
 }
 
 ScreenData screenInstrumentMidi = {
-  .rows = 11, .cursorRow = 0, .cursorCol = 0, .topRow = 0,
+  .rows = 12, .cursorRow = 0, .cursorCol = 0, .topRow = 0,
   .selectMode = -1, .selectStartRow = 0, .selectStartCol = 0, .selectAnchorRow = 0, .selectAnchorCol = 0,
   .playbackLevel = ScreenPlaybackLevel::none,
   .getColumnCount = columns,
