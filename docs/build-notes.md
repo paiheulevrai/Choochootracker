@@ -46,6 +46,32 @@ REPO_KEY=<key-id> bash packaging/sndstation/repo-dev.sh \
 This only writes local repository files. A public HTTPS URL, the public key,
 and SNDStation's vendor vetting are still required before distribution.
 
+## Haiku / RenkuOS
+
+Built natively on Haiku or RenkuOS (x86_64, not the 32-bit `x86_gcc2h`
+system), there is no cross-compilation setup. Install the tools once, then
+from `tracker`:
+
+```sh
+pkgman install libsdl2_devel make
+make -j2 -f Makefile.haiku haiku        # build/haiku/choochootracker
+make -j2 -f Makefile.haiku haiku-hpkg   # ../releases/choochootracker-<version>-1-x86_64.hpkg
+```
+
+- `HAIKU_BUILD` is a desktop build (`DESKTOP_BUILD`) without MIDI and Ableton
+  Link: RtMidi and Link have no Haiku backend, so `midi_io.cpp` and
+  `link_backend_stub.cpp` select their no-op versions and the makefile leaves
+  out `link_backend_link.cpp`.
+- Objects are compiled one by one without LTO to keep memory low in a VM.
+- The package keeps the program in `apps/ChooChooTracker` and the bundled data
+  in `data/ChooChooTracker/common` (read-only packagefs). `assetsInit()` copies
+  the data into `~/config/settings/ChooChooTracker`, the workspace returned by
+  `fileGetDefaultDirectory()`, and changes into it.
+- The version is written the Haiku way (`1.0.26~alpha-1`) and the file name
+  must be exactly `name-version-revision-arch.hpkg`.
+- Without Haiku, `CPATH=<dir with a stub FindDirectory.h> make -f Makefile.haiku haiku`
+  type-checks and links the sources on Linux.
+
 ## Windows
 
 Use the Windows wrapper; it keeps MSYS2's home and temporary files inside

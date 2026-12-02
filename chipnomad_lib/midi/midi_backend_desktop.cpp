@@ -42,7 +42,7 @@ static const MidiBackend kDesktopBackend = {
   openInput, closeInput, openOutput, closeOutput,
   pollInput, scheduleOutput, flushOutputQueue, droppedCount, nowMicros,
   nullptr, nullptr,
-#if defined(DESKTOP_BUILD) || defined(PORTMASTER_BUILD)
+#if (defined(DESKTOP_BUILD) || defined(PORTMASTER_BUILD)) && !defined(HAIKU_BUILD)
   1, 1, 1, 1, // hasInput, hasOutput, hasClockInput, hasClockOutput
 #else
   0, 0, 0, 0,

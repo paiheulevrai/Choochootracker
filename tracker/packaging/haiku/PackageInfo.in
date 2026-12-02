@@ -1,0 +1,25 @@
+name			choochootracker
+version			@VERSION@-1
+architecture	x86_64
+summary			"Chiptune and sample tracker"
+description		"ChooChooTracker is a tracker for chip sound (AY, SID, FM, Game Boy and more), samples and synths. Songs, samples and settings are kept in ~/config/settings/ChooChooTracker. MIDI and Ableton Link are not available on Haiku."
+packager		"luginf"
+vendor			"ChooChooTracker"
+copyrights		{
+	"2025 ChipNomad"
+	"2026 paiheulevrai"
+}
+licenses		{
+	"MIT"
+}
+urls			{
+	"https://github.com/paiheulevrai/Choochootracker"
+}
+provides		{
+	choochootracker = @VERSION@
+	app:ChooChooTracker = @VERSION@
+}
+requires		{
+	haiku
+	lib:libSDL2_2.0
+}
