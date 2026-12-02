@@ -1,0 +1,72 @@
+# Haiku / RenkuOS build, run natively on Haiku (x86_64, gcc, SDL2).
+#
+#   pkgman install libsdl2_devel make
+#   make -j2 -f Makefile.haiku haiku        # build/haiku/choochootracker
+#   make -j2 -f Makefile.haiku haiku-hpkg   # installable .hpkg in ../releases
+#
+# A desktop build (keyboard, window, controllers) without MIDI and Ableton
+# Link: RtMidi and Link have no Haiku backend, so HAIKU_BUILD selects their
+# no-op versions.
+
+PLATFORM = haiku
+
+include Makefile.common
+
+LIBS = $(COMMON_LIBS) platforms/sdl2
+
+CXX ?= g++
+# Compile each file separately (parallel, small memory) and without LTO.
+HAIKU_CFLAGS = $(filter-out -Os -flto -g,$(COMMON_CFLAGS)) -O2 $(INCLUDES) \
+	-DDESKTOP_BUILD -DHAIKU_BUILD -DGAMEPAD_SUPPORT -Wno-multichar
+HAIKU_LIBS = -lSDL2 -lm
+
+# The real Link backend needs a platform Link does not have.
+SOURCES := $(filter-out ../chipnomad_lib/link/link_backend_link.cpp platforms/sdl2/sndstation_volume.cpp,$(SOURCES))
+
+object_for = $(BUILD)/obj/$(subst ../,up/,$(basename $(1))).o
+OBJECTS := $(foreach source,$(SOURCES),$(call object_for,$(source)))
+DEPS := $(OBJECTS:.o=.d)
+
+define compile_source
+$(call object_for,$(1)): $(1) Makefile.haiku Makefile.common
+	@mkdir -p $$(dir $$@)
+	@$(CXX) -x c++ $(HAIKU_CFLAGS) -MMD -MP -c $$< -o $$@
+endef
+
+$(foreach source,$(SOURCES),$(eval $(call compile_source,$(source))))
+-include $(DEPS)
+
+APP = $(BUILD)/choochootracker
+
+.PHONY: haiku haiku-hpkg haiku-clean
+
+haiku: $(APP)
+
+$(APP): $(OBJECTS)
+	@mkdir -p $(BUILD)
+	@printf '%s\n' $(OBJECTS) > $(BUILD)/objects.rsp
+	$(CXX) @$(BUILD)/objects.rsp -o $@ $(HAIKU_LIBS)
+
+# Package layout (packagefs): apps/ChooChooTracker is the program shown in the
+# Deskbar, data/ChooChooTracker/common its bundled data, copied into
+# ~/config/settings/ChooChooTracker at launch (see assetsInit).
+# Haiku writes versions as 1.0.26~alpha-1 (pre-release after "~", then the
+# package revision) and requires this exact file name.
+HPKG_VERSION = $(subst -,~,$(VERSION))
+HPKG_NAME = choochootracker-$(HPKG_VERSION)-1-x86_64.hpkg
+HPKG_ROOT = $(BUILD)/hpkg
+
+haiku-hpkg: $(APP)
+	rm -rf $(HPKG_ROOT)
+	mkdir -p $(HPKG_ROOT)/apps $(HPKG_ROOT)/data/ChooChooTracker/common \
+		$(HPKG_ROOT)/documentation/packages/choochootracker ../releases
+	cp $(APP) $(HPKG_ROOT)/apps/ChooChooTracker
+	strip --strip-unneeded $(HPKG_ROOT)/apps/ChooChooTracker
+	cp -r packaging/common/. $(HPKG_ROOT)/data/ChooChooTracker/common/
+	cp ../docs/USER_MANUAL.md ../LICENSE $(HPKG_ROOT)/documentation/packages/choochootracker/
+	sed 's/@VERSION@/$(HPKG_VERSION)/' packaging/haiku/PackageInfo.in > $(HPKG_ROOT)/.PackageInfo
+	package create -C $(HPKG_ROOT) ../releases/$(HPKG_NAME)
+	@echo "Haiku package created: ../releases/$(HPKG_NAME)"
+
+haiku-clean:
+	rm -rf $(BUILD)

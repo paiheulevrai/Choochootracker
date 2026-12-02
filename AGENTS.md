@@ -32,6 +32,10 @@
   app and packs `build/linux/ChooChooTracker-<date>-<version>-Linux-<arch>.tar.gz`
   with the launcher script, README, USER_MANUAL and licenses. The bare
   `make linux` target is for quick compile checks only.
+- Haiku / RenkuOS (experimental): built natively inside the Haiku VM, from
+  `tracker` run `make -j2 -f Makefile.haiku haiku-hpkg`. Writes
+  `releases/choochootracker-<version>-1-x86_64.hpkg`; needs a hardware/VM
+  check. See `docs/build-notes.md`.
 - Web: Emscripten is already installed at `.tmp/emsdk`. Use PowerShell, not
   MSYS2 Bash. The SDK requires its bundled Python:
 

@@ -1,12 +1,13 @@
 // No-op Ableton Link backend for platforms without Link support (Web,
-// Miyoo, RG35xx). Compiled when none of DESKTOP_BUILD / PORTMASTER_BUILD
-// / ANDROID_BUILD is defined; the real backend (link_backend_link.cpp)
-// covers the rest. Every function is a harmless no-op so the client
+// Miyoo, RG35xx, Haiku). Compiled when none of DESKTOP_BUILD / PORTMASTER_BUILD
+// / ANDROID_BUILD is defined, or with HAIKU_BUILD (a desktop build for which
+// Link has no platform); the real backend (link_backend_link.cpp) covers the
+// rest. Every function is a harmless no-op so the client
 // layer (link_client.cpp) compiles and runs unchanged.
 
 #include "link_backend.h"
 
-#if !defined(DESKTOP_BUILD) && !defined(PORTMASTER_BUILD) && !defined(ANDROID_BUILD)
+#if defined(HAIKU_BUILD) || (!defined(DESKTOP_BUILD) && !defined(PORTMASTER_BUILD) && !defined(ANDROID_BUILD))
 
 namespace {
 
@@ -72,4 +73,4 @@ const LinkBackend* linkBackendRealGet(void) {
   return &kLinkStubBackend;
 }
 
-#endif  // !DESKTOP_BUILD && !PORTMASTER_BUILD && !ANDROID_BUILD
+#endif  // HAIKU_BUILD || (!DESKTOP_BUILD && !PORTMASTER_BUILD && !ANDROID_BUILD)

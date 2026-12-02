@@ -386,6 +386,16 @@ Allow microphone access when using sampler audio recording. This platform
 remains experimental pending community testing of Finder, Retina, real audio
 and recording, MIDI and Ableton Link on both Mac architectures.
 
+### Haiku / RenkuOS (experimental)
+
+Install `choochootracker-<version>-1-x86_64.hpkg` (double-click it, or copy it
+to `~/config/packages`; SDL2 is installed as a dependency) and start
+**ChooChooTracker** from the Deskbar. It targets 64-bit Haiku and RenkuOS.
+Settings, autosave, projects, samples and bundled resources are stored in
+`~/config/settings/ChooChooTracker`; missing resources are copied there at
+launch without replacing existing files. MIDI and Ableton Link are not
+available on this platform.
+
 ### Web
 
 The browser version refreshes its display at about 30 FPS and uses a fixed
