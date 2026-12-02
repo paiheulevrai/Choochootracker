@@ -2,6 +2,13 @@
 
 Run all commands from the repository root unless stated otherwise.
 
+## Release phase
+
+Starting with the release after `v1.0.26-alpha`, use the Beta label and `-beta`
+version suffix for subsequent releases. Published Alpha releases, tags and assets
+keep their existing names. Update `tracker/src/version.cpp` when preparing the
+next release; the current version still identifies the published Alpha release.
+
 ## SNDStation (development only)
 
 From `tracker` on a Linux host with the PortMaster ARM64 cross-toolchain:

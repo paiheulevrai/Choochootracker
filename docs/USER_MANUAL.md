@@ -11,6 +11,8 @@ experimental engine-specific audio FM/PM modes are rejected explicitly.
 SNDStation remains experimental while rendering performance is investigated.
 See [the changelog](../CHANGELOG.md) for release details.
 
+Releases after **v1.0.26-alpha** will use the **Beta** label.
+
 ## Undo / redo
 
 Phrase, Chain, Song and Table edits share a session-only undo/redo history.

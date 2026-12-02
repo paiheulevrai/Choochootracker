@@ -66,7 +66,9 @@
 
 ## Verification and commits
 
+- Releases after `v1.0.26-alpha` use the Beta label (`-beta`), not Alpha.
+  Keep historical release tags and assets unchanged.
 - Run `make -f Makefile.test -j4` from `tracker` after engine changes.
-- Before an alpha commit, update `docs/USER_MANUAL.md`. Never update in-app help.
+- Before a beta commit, update `docs/USER_MANUAL.md`. Never update in-app help.
 - The worktree can contain user changes and deletions. Stage only files that
   belong to the current task; never include unrelated deletions in a commit.
