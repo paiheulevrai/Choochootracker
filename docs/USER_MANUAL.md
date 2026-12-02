@@ -2459,7 +2459,7 @@ the current screen.
 | Phaser | Rate, Depth, Feedback, Mix |
 | Rotary | Speed, Depth, Drive, Mix |
 | Saturation | Drive, Tone, Level, Mix |
-| Finisher | Low Cut, Drive, Clip, Ceiling, Release |
+| Finisher | Low Cut, Fatness, Color, Ceiling, Release, Input Gain |
 | Transient | Attack, Release, Mix, Attack Sensitivity, Attack Time, Release Sensitivity, Release Time |
 | Amp | Drive, Tone, Cabinet, Output, Mix, Bass, Mid, Treble |
 | Bitcrusher | Bit depth, Rate reduction, Tone, Mix |
@@ -2524,11 +2524,18 @@ can sound different or dry until Mix and the stages are edited.
 Saturation and distortion include output level or mix controls for balancing them
 against the unprocessed signal.
 
-**Finisher** is a creative end-of-chain processor: Low Cut removes bass before
-Drive, Clip moves from a softer overload to a harder clip, and a linked-stereo
-limiter follows. Low Cut `00` is off; Ceiling sets the sample-peak limit from
+**Finisher** is a creative end-of-chain processor inspired by the combination
+of compression and distortion in a loudness enhancer, not an exact emulation.
+Low Cut removes bass first. Fatness drives linked-stereo peak compression and
+saturation, adding up to 36 dB before the compressor. Color brightens the
+processed signal and has no effect when Fatness is `00`. Input Gain adds up to
+24 dB before a rounded clipper and a linked-stereo limiter. Low Cut `00` is
+off; Ceiling sets the sample-peak limit from
 -12 to 0 dBFS and Release controls recovery from 20 to 500 ms. There is no
 lookahead or true-peak guarantee, and clipping can create audible aliasing.
+Existing Finisher Drive and Clip bytes and their automation now control Fatness
+and Color respectively, so existing projects can sound different; the new
+Input Gain defaults to `00` in existing projects.
 Once the insert's normal enable transition completes, the ceiling applies at
 its output, not necessarily at the final output: master EQ, volume and an
 excluded master sidechain source are applied afterwards. The separate playback

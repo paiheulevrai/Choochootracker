@@ -184,12 +184,13 @@ static const InsertDescriptor descriptors[] = {
       {"LP", "Low-pass", "Hz", 20, 20000, 220, M::exponential},
       {"Mix", "Mix", "%", 0, 1, 160, M::linear},
       {"Duck Src", "Duck src", "", 0, 8, 0, M::discrete}}},
-    {"Finisher", 5,
+    {"Finisher", 6,
      {{"Low Cut", "Low cut", "Hz", 0, 200, 0, M::linear},
-      {"Drive", "Drive", "dB", 0, 24, 0, M::linear},
-      {"Clip", "Clip", "%", 0, 1, 0, M::linear},
+      {"Fatness", "Fatness", "%", 0, 1, 0, M::linear},
+      {"Color", "Harmonic color", "%", 0, 1, 0, M::linear},
       {"Ceiling", "Ceiling", "dB", -12, 0, 234, M::linear},
-      {"Release", "Release", "ms", 20, 500, 94, M::exponential}}},
+      {"Release", "Release", "ms", 20, 500, 94, M::exponential},
+      {"In Gain", "Limiter input gain", "dB", 0, 24, 0, M::linear}}},
     {"Transient", 7,
      {{"Attack", "Attack", "%", -1, 1, 128, M::bipolar},
       {"Release", "Release", "%", -1, 1, 128, M::bipolar},
@@ -525,6 +526,7 @@ struct InsertChain::Impl {
     float destructionDcInput[2]{}, destructionDcOutput[2]{};
     float destructionDryPower = 0, destructionWetPower = 0, destructionGain = 1;
     float dynamicsFast = 0, dynamicsSlow = 0, dynamicsGain = 1;
+    float finisherFatness = 0, finisherColor = 0, finisherGain = 1, finisherDrive = 1;
     Biquad eq[2][3];
     int delayWrite = 0, holdCounter = 0;
     float toneCoefficient = 1;
@@ -715,6 +717,14 @@ struct InsertChain::Impl {
       case insertBitcrusher:
         s.toneCoefficient = coefficient(p[2], rate);
         break;
+      case insertFinisher:
+        if (s.dirty) {
+          s.finisherFatness = p[1];
+          s.finisherColor = p[2];
+          s.finisherGain = powf(10.0f, p[5] / 20.0f);
+          s.finisherDrive = powf(10.0f, p[1] * 36.0f / 20.0f);
+        }
+        break;
       case insertParametricEQ: {
         bool neutral = v[0] == 128 && v[2] == 128 && v[4] == 128;
         if (neutral) {
@@ -828,16 +838,50 @@ struct InsertChain::Impl {
           break;
         case insertFinisher: {
           const float hp = p[0] > 0 ? coefficient(p[0], rate) : 0;
-          const float drive = powf(10.0f, p[1] / 20.0f);
+          const float gain = powf(10.0f, p[5] / 20.0f);
+          const float drive = powf(10.0f, p[1] * 36.0f / 20.0f);
           const float ceiling = powf(10.0f, p[3] / 20.0f);
           const float release = 1.0f - expf(-1000.0f / (p[4] * rate));
+          const float smooth = 1.0f - expf(-1.0f / (0.010f * rate));
+          const float attack = 1.0f - expf(-1.0f / (0.0002f * rate));
+          const float compressorRelease = 1.0f - expf(-1.0f / (0.027f * rate));
+          const float colorFilter = coefficient(1800.0f, rate);
           for (int i = 0; i < n; ++i) {
             float input[2] = {l[i], r[i]};
+            s.finisherFatness += smooth * (p[1] - s.finisherFatness);
+            s.finisherColor += smooth * (p[2] - s.finisherColor);
+            s.finisherGain += smooth * (gain - s.finisherGain);
+            s.finisherDrive += smooth * (drive - s.finisherDrive);
             for (int ch = 0; ch < 2; ++ch) {
               s.filter[ch] += hp * (input[ch] - s.filter[ch]);
-              float x = (hp > 0 ? input[ch] - s.filter[ch] : input[ch]) * drive;
-              float rounded = softClip(x);
-              input[ch] = rounded + p[2] * (std::clamp(x, -1.0f, 1.0f) - rounded);
+              if (hp > 0) input[ch] -= s.filter[ch];
+              input[ch] *= s.finisherDrive;
+            }
+            if (s.finisherFatness > 0.000001f) {
+              const float detector = std::max(fabsf(input[0]), fabsf(input[1]));
+              s.dynamicsSlow += (detector > s.dynamicsSlow ? attack : compressorRelease) *
+                (detector - s.dynamicsSlow);
+              const float targetCompression = s.dynamicsSlow > 0.9f
+                ? (0.9f + (s.dynamicsSlow - 0.9f) * 0.125f) / s.dynamicsSlow : 1.0f;
+              const float compression = 1.0f + s.finisherFatness * (targetCompression - 1.0f);
+              for (int ch = 0; ch < 2; ++ch) {
+                const float x = input[ch] * compression;
+                const float saturated = x + s.finisherFatness * (softClip(x) - x);
+                s.held[ch] += colorFilter * (saturated - s.held[ch]);
+                input[ch] = saturated + s.finisherFatness * s.finisherColor *
+                  (saturated - s.held[ch]);
+              }
+            } else {
+              s.dynamicsSlow = 0;
+              s.held[0] = s.held[1] = 0;
+            }
+            for (float& x : input) {
+              x *= s.finisherGain;
+              const float magnitude = fabsf(x);
+              if (magnitude > 0.75f) {
+                const float knee = std::min(1.0f, (magnitude - 0.75f) * 2.0f);
+                x = copysignf(0.75f + 0.25f * (2.0f * knee - knee * knee), x);
+              }
             }
             const float peak = std::max(fabsf(input[0]), fabsf(input[1]));
             const float targetGain = peak > ceiling ? ceiling / peak : 1.0f;
