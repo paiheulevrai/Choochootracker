@@ -1,6 +1,6 @@
 #include "../../src/corelib/corelib_assets.h"
 
-#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD)
+#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(HAIKU_BUILD)
 #include "../../src/corelib/corelib_file.h"
 #include <SDL2/SDL.h>
 #include <filesystem>
@@ -8,8 +8,10 @@
 
 int assetsInit(void) {
     namespace fs = std::filesystem;
-#ifdef MACOS_BUILD
+#if defined(MACOS_BUILD)
     const char* platform = "macOS";
+#elif defined(HAIKU_BUILD)
+    const char* platform = "Haiku";
 #else
     const char* platform = "SNDStation";
 #endif
@@ -28,6 +30,10 @@ int assetsInit(void) {
         return 0; // Unbundled development builds keep their caller's asset directory.
     }
     const fs::path source = resources / "common";
+#elif defined(HAIKU_BUILD)
+    // apps/ChooChooTracker and data/ChooChooTracker/common sit side by side in
+    // the package and in ~/config/non-packaged.
+    const fs::path source = resources / "../data/ChooChooTracker/common";
 #else
     const fs::path source = resources / "../share/choochootracker/common";
 #endif

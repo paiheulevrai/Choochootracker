@@ -36,6 +36,10 @@
   (`export OO_PS4_TOOLCHAIN=...`, see `docs/build-notes.md`), from `tracker` run
   `make -j4 -f Makefile.ps4 ps4-pkg`. Writes
   `releases/ChooChooTracker-<date>-<version>-PS4.pkg`; needs a hardware check.
+- Haiku / RenkuOS (experimental): built natively inside the Haiku VM, from
+  `tracker` run `make -j2 -f Makefile.haiku haiku-hpkg`. Writes
+  `releases/choochootracker-<version>-1-x86_64.hpkg`; needs a hardware/VM
+  check. See `docs/build-notes.md`.
 - Web: Emscripten is already installed at `.tmp/emsdk`. Use PowerShell, not
   MSYS2 Bash. The SDK requires its bundled Python:
 

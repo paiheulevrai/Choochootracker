@@ -6,7 +6,8 @@ uint64_t midiIoNowMicros(void) {
     std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-#if defined(DESKTOP_BUILD) || defined(PORTMASTER_BUILD)
+// HAIKU_BUILD is a desktop build without MIDI: RtMidi has no Haiku backend.
+#if (defined(DESKTOP_BUILD) || defined(PORTMASTER_BUILD)) && !defined(HAIKU_BUILD)
 
 #include "external/rtmidi/RtMidi.h"
 #ifdef PORTMASTER_BUILD
@@ -426,7 +427,7 @@ void midiIoSendMessage(uint8_t status, uint8_t data1, uint8_t data2) {
   }
 }
 
-#else // !DESKTOP_BUILD && !PORTMASTER_BUILD
+#else // !DESKTOP_BUILD && !PORTMASTER_BUILD, or HAIKU_BUILD
 
 int midiIoAvailable(void) { return 0; }
 int midiIoInputPortCount(void) { return 0; }

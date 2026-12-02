@@ -6,8 +6,11 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
-#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(PS4_BUILD)
+#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(PS4_BUILD) || defined(HAIKU_BUILD)
 #include <errno.h>
+#endif
+#ifdef HAIKU_BUILD
+#include <FindDirectory.h>
 #endif
 #ifdef _WIN32
 #include <windows.h>
@@ -183,6 +186,25 @@ int fileGetDefaultDirectory(char* buffer, int bufferSize) {
   }
   if (fileCreateDirectoryRecursive(buffer) != 0) {
     fprintf(stderr, "Cannot create macOS workspace '%s': %s\n", buffer, strerror(errno));
+    return -1;
+  }
+  return 0;
+#elif defined(HAIKU_BUILD)
+  // The installed package is read-only (packagefs): settings, autosave and
+  // projects go to the user settings directory, seeded by assetsInit().
+  char settings[B_PATH_NAME_LENGTH];
+  if (!buffer || bufferSize <= 0 ||
+      find_directory(B_USER_SETTINGS_DIRECTORY, -1, true, settings, sizeof(settings)) != B_OK) {
+    fprintf(stderr, "Haiku workspace: cannot locate the user settings directory\n");
+    return -1;
+  }
+  int length = snprintf(buffer, bufferSize, "%s/ChooChooTracker", settings);
+  if (length < 0 || length >= bufferSize) {
+    fprintf(stderr, "Haiku workspace path is too long\n");
+    return -1;
+  }
+  if (fileCreateDirectoryRecursive(buffer) != 0) {
+    fprintf(stderr, "Cannot create Haiku workspace '%s': %s\n", buffer, strerror(errno));
     return -1;
   }
   return 0;
