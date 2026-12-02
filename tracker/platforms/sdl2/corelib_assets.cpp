@@ -76,7 +76,7 @@ int assetsInit(void) {
     }
     return 0;
 }
-#elif !defined(ANDROID_BUILD)
+#elif !defined(ANDROID_BUILD) && !defined(PS4_BUILD)
 int assetsInit(void) {
     return 0;
 }

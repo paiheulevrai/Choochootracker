@@ -152,6 +152,34 @@ static const int fallbackButtonCodes[] = {
   SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
 };
 
+#ifdef PS4_BUILD
+// The PS4 SDL2 port exposes the pad as a raw joystick with the libScePad
+// button order. The D-pad is reported both as buttons 13-16 and as a hat: only
+// the hat is used (it feeds fallbackSendDpad) so a press is not sent twice.
+static int fallbackButtonCode(int button) {
+  switch (button) {
+    case 0: return SDL_CONTROLLER_BUTTON_A;              // Cross
+    case 1: return SDL_CONTROLLER_BUTTON_B;              // Circle
+    case 2: return SDL_CONTROLLER_BUTTON_X;              // Square
+    case 3: return SDL_CONTROLLER_BUTTON_Y;              // Triangle
+    case 4: return SDL_CONTROLLER_BUTTON_LEFTSHOULDER;   // L1
+    case 5: return SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;  // R1
+    case 9: return SDL_CONTROLLER_BUTTON_START;          // Options
+    case 11: return SDL_CONTROLLER_BUTTON_LEFTSTICK;     // L3
+    case 12: return SDL_CONTROLLER_BUTTON_RIGHTSTICK;    // R3
+    case 17: return SDL_CONTROLLER_BUTTON_BACK;          // Touch pad
+    case 18: return gamepadTriggerLeft;                  // L2
+    case 19: return gamepadTriggerRight;                 // R2
+    default: return -1;
+  }
+}
+#else
+static int fallbackButtonCode(int button) {
+  const int count = (int)(sizeof(fallbackButtonCodes) / sizeof(fallbackButtonCodes[0]));
+  return button >= 0 && button < count ? fallbackButtonCodes[button] : -1;
+}
+#endif
+
 #ifdef ANDROID_BUILD
 // Pads in "extra buttons" mode report KEYCODE_BUTTON_1..16: each one is its
 // own gamepad input, mappable in Settings > Controls > Key mapping.
@@ -636,9 +664,10 @@ void mainLoopRun(void (*draw)(void), void (*onEvent)(MainLoopEventData eventData
       else if (fallbackJoystick && (event.type == SDL_JOYBUTTONDOWN || event.type == SDL_JOYBUTTONUP) &&
                event.jbutton.which == SDL_JoystickInstanceID(fallbackJoystick)) {
         SDL_Log("CCT joy button %d %s", event.jbutton.button, event.type == SDL_JOYBUTTONDOWN ? "down" : "up");
-        if (event.jbutton.button < sizeof(fallbackButtonCodes) / sizeof(fallbackButtonCodes[0])) {
+        const int code = fallbackButtonCode(event.jbutton.button);
+        if (code >= 0) {
           eventData.type = event.type == SDL_JOYBUTTONDOWN ? MainLoopEvent::keyDown : MainLoopEvent::keyUp;
-          eventData.data.input = (InputCode){InputDeviceType::gamepad, fallbackButtonCodes[event.jbutton.button]};
+          eventData.data.input = (InputCode){InputDeviceType::gamepad, code};
           onEvent(eventData);
         }
       }

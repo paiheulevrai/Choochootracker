@@ -8,12 +8,15 @@
 #include "app.h"
 #include "common.h"
 #include "startup_timing.h"
-#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD)
+#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(PS4_BUILD)
 #include "corelib_assets.h"
+#endif
+#ifdef PS4_BUILD
+#include "../ps4/ps4_runtime.h"
 #endif
 
 int main(int argv, char** args) {
-#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD)
+#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(PS4_BUILD)
   if (assetsInit() != 0) return 1;
 #endif
   { StartupTiming timing("settings"); settingsLoad(); }
@@ -39,6 +42,11 @@ int main(int argv, char** args) {
   appCleanup();
   gfxCleanup();
   mainLoopQuit();
+#ifdef PS4_BUILD
+  // Leave through the system: returning from main would run the global
+  // destructors and atexit handlers, and a raw _exit() is reported as a crash.
+  ps4Exit();
+#endif
 #endif
 
   return 0;

@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
-#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(HAIKU_BUILD)
+#if defined(MACOS_BUILD) || defined(SNDSTATION_BUILD) || defined(PS4_BUILD) || defined(HAIKU_BUILD)
 #include <errno.h>
 #endif
 #ifdef HAIKU_BUILD
@@ -160,6 +160,16 @@ int fileGetDefaultDirectory(char* buffer, int bufferSize) {
   }
   if (fileCreateDirectoryRecursive(buffer) != 0 || access(buffer, W_OK | X_OK) != 0) {
     fprintf(stderr, "Cannot access SNDStation workspace '%s': %s\n", buffer, strerror(errno));
+    return -1;
+  }
+  return 0;
+#elif defined(PS4_BUILD)
+  // /app0 (the package) is read-only; /data is the writable homebrew area.
+  static const char kWorkspace[] = "/data/choochootracker";
+  if (!buffer || bufferSize <= (int)sizeof(kWorkspace)) return -1;
+  memcpy(buffer, kWorkspace, sizeof(kWorkspace));
+  if (fileCreateDirectoryRecursive(buffer) != 0) {
+    fprintf(stderr, "Cannot create PS4 workspace '%s': %s\n", buffer, strerror(errno));
     return -1;
   }
   return 0;

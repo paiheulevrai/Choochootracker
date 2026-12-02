@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include "version.h"
 #include "corelib_gfx.h"
+#ifdef PS4_BUILD
+#include "../ps4/ps4_runtime.h"
+#endif
 #include "corelib_font.h"
 #include "../../src/common.h"
 #include "../../src/background.h"
@@ -54,6 +57,12 @@ static int screenW;
 static int screenH;
 static int logicalW;
 static int logicalH;
+#ifdef PS4_BUILD
+// The tracker grid is smaller than the window (TV safe area) and is drawn 1:1
+// at this offset through a viewport, so SDL must not rescale it.
+static int ps4MarginX;
+static int ps4MarginY;
+#endif
 
 // SDL renderer state is shared by the window and every render-target texture.
 // Always establish the complete state after a target switch; relying on a
@@ -664,6 +673,9 @@ static void createFontTexture(void) {
 #define SDL_INIT_FLAGS (SDL_INIT_EVERYTHING & ~SDL_INIT_HAPTIC & ~SDL_INIT_SENSOR)
 #elif defined(WEB_BUILD)
 #define SDL_INIT_FLAGS (SDL_INIT_EVERYTHING & ~SDL_INIT_HAPTIC)
+#elif defined(PS4_BUILD)
+// The PS4 SDL2 port only implements video, audio and joystick input.
+#define SDL_INIT_FLAGS (SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)
 #else
 #define SDL_INIT_FLAGS (SDL_INIT_EVERYTHING)
 #endif
@@ -746,7 +758,7 @@ int gfxSetup(int *screenWidth, int *screenHeight) {
 
   // Prefer a VSync'd GPU renderer. The composition target below removes any
   // dependency on the platform retaining window-backbuffer contents.
-#if defined(WEB_BUILD) || defined(_WIN32)
+#if defined(WEB_BUILD) || defined(_WIN32) || defined(PS4_BUILD)
   // SDL's Direct3D render targets can lose only part of their contents during
   // an ordinary live resize. The tracker is a fixed 640x480 canvas, so the
   // software renderer is fast enough and gives Windows a persistent frame.
@@ -794,6 +806,19 @@ int gfxSetup(int *screenWidth, int *screenHeight) {
     screenW = drawableW;
     screenH = drawableH;
   }
+#ifdef PS4_BUILD
+  {
+    // TVs crop the edges (overscan): keep the grid inside a safe area read
+    // from /data/choochootracker/safe_area.txt (percent of the screen).
+    const int percent = ps4SafeAreaPercent();
+    const int gridW = (screenW * percent / 100) & ~1;
+    const int gridH = (screenH * percent / 100) & ~1;
+    ps4MarginX = (screenW - gridW) / 2;
+    ps4MarginY = (screenH - gridH) / 2;
+    screenW = gridW;
+    screenH = gridH;
+  }
+#endif
 
 #ifdef ANDROID_BUILD
   physicalW = screenW;
@@ -1296,7 +1321,9 @@ void gfxUpdateScreen(void) {
     selectRenderTarget(sndPresentationTexture);
 #else
     selectRenderTarget(NULL);
+#ifndef PS4_BUILD
     SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
+#endif
 #endif
     setColor(bgColor);
     SDL_RenderClear(renderer);
@@ -1306,6 +1333,10 @@ void gfxUpdateScreen(void) {
     cursorWindowViewport = viewport;
     drawCursorOverlay();
 #else
+#ifdef PS4_BUILD
+    SDL_Rect safeArea = {ps4MarginX, ps4MarginY, logicalW, logicalH};
+    SDL_RenderSetViewport(renderer, &safeArea);
+#endif
     SDL_Rect destination = {0, 0, logicalW, logicalH};
     SDL_RenderCopy(renderer, compositionTexture, NULL, &destination);
     drawCursorOverlay();

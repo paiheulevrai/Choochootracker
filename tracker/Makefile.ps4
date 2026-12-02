@@ -1,0 +1,121 @@
+# PS4 homebrew build (jailbroken console) with the OpenOrbis toolchain.
+#
+#   source /path/to/ps4/env.sh      # exports OO_PS4_TOOLCHAIN
+#   make -j4 -f Makefile.ps4 ps4          # eboot.bin only
+#   make -j4 -f Makefile.ps4 ps4-pkg      # installable .pkg in ../releases
+#
+# Like the web build, this target only needs SDL2: no RtMidi, no ALSA, no
+# Ableton Link (the Link stub backend is selected automatically because
+# none of DESKTOP_BUILD / PORTMASTER_BUILD / ANDROID_BUILD is defined).
+
+PLATFORM = ps4
+
+include Makefile.common
+
+ifeq ($(strip $(OO_PS4_TOOLCHAIN)),)
+$(error OO_PS4_TOOLCHAIN is not set: install the OpenOrbis PS4 toolchain and export it)
+endif
+
+LIBS = $(COMMON_LIBS) platforms/sdl2 platforms/ps4
+
+TOOLCHAIN = $(OO_PS4_TOOLCHAIN)
+CC = clang
+CXX = clang++
+LD = ld.lld
+TOOLS = $(TOOLCHAIN)/bin/linux
+
+# Package metadata. CONTENT_ID must be 36 characters.
+TITLE = ChooChooTracker
+TITLE_ID = CCTK00001
+CONTENT_ID = IV0000-CCTK00001_00-CHOOCHOOTRACKER0
+PKG_VERSION = 1.00
+
+# The OpenOrbis target triple. LTO is dropped: the toolchain linker script
+# and lld invocation do not expect bitcode objects.
+# libc++ must come before the C headers, otherwise its math.h wrapper (float
+# overloads of fabs/sqrt/abs) is shadowed by the plain C one.
+PS4_TARGET_FLAGS = --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables \
+	-isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include/c++/v1 \
+	-isystem $(TOOLCHAIN)/include
+# The OpenOrbis headers are musl based: strict -std=c++17 hides nanosleep and
+# locale_t, so use the GNU dialect.
+PS4_CFLAGS = $(filter-out -Os -flto -g $(STD_FLAG),$(COMMON_CFLAGS)) -std=gnu++17 -O2 \
+	$(INCLUDES) $(PS4_TARGET_FLAGS) \
+	-DPS4_BUILD -DGAMEPAD_SUPPORT -Wno-multichar \
+	-ftrivial-auto-var-init=zero
+PS4_LIBS = -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut \
+	-lScePad -lSceSysmodule -lSceSystemService -lSDL2
+# See platforms/ps4/ps4_runtime.cpp: relative paths resolve to the workspace
+# and malloc returns zeroed memory (the code relies on fresh-page zeroes).
+PS4_WRAPPED = fopen freopen open opendir stat lstat access mkdir rmdir unlink remove rename malloc tmpfile
+PS4_LDFLAGS = $(addprefix --wrap=,$(PS4_WRAPPED)) -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
+	-L$(TOOLCHAIN)/lib $(PS4_LIBS) $(TOOLCHAIN)/lib/crt1.o
+
+# Mainloop and platform code come from platforms/sdl2 like the other SDL
+# targets. Sources only used by other platforms are filtered out here.
+SOURCES := $(filter-out platforms/sdl2/sndstation_volume.cpp,$(SOURCES))
+
+object_for = $(BUILD)/obj/$(subst ../,up/,$(basename $(1))).o
+OBJECTS := $(foreach source,$(SOURCES),$(call object_for,$(source)))
+DEPS := $(OBJECTS:.o=.d)
+
+define compile_source
+$(call object_for,$(1)): $(1) Makefile.ps4 Makefile.common
+	@mkdir -p $$(dir $$@)
+	@$(CXX) -x c++ $(PS4_CFLAGS) -MMD -MP -c $$< -o $$@
+endef
+
+$(foreach source,$(SOURCES),$(eval $(call compile_source,$(source))))
+-include $(DEPS)
+
+PKG_ROOT = $(BUILD)/pkg
+ELF = $(BUILD)/choochootracker.elf
+
+.PHONY: ps4 ps4-pkg ps4-clean
+
+ps4: $(PKG_ROOT)/eboot.bin
+
+$(ELF): $(OBJECTS)
+	@mkdir -p $(BUILD)
+	@printf '%s\n' $(OBJECTS) > $(BUILD)/objects.rsp
+	$(LD) @$(BUILD)/objects.rsp -o $@ $(PS4_LDFLAGS)
+
+$(PKG_ROOT)/eboot.bin: $(ELF)
+	@mkdir -p $(PKG_ROOT)
+	$(TOOLS)/create-fself -in=$(ELF) -out=$(BUILD)/choochootracker.oelf \
+		--eboot "$(PKG_ROOT)/eboot.bin" --paid 0x3800000000000011
+
+# Installable package. Layout under /app0 on the console:
+#   eboot.bin, sce_sys/, sce_module/ (SDL2 needs the two prx files),
+#   assets/common/ (bundled data, seeded into /data/choochootracker at launch).
+SAMPLE_SDL2 = $(TOOLCHAIN)/samples/SDL2
+PKGTOOL = $(TOOLS)/PkgTool.Core
+PKG_FILE = $(BUILD)/$(CONTENT_ID).pkg
+RELEASE_PKG = ../releases/ChooChooTracker-$$(date +%Y-%m-%d)-$(VERSION)-PS4.pkg
+
+ps4-pkg: ps4
+	rm -rf $(PKG_ROOT)/sce_sys $(PKG_ROOT)/sce_module $(PKG_ROOT)/assets
+	mkdir -p $(PKG_ROOT)/sce_sys/about $(PKG_ROOT)/sce_module $(PKG_ROOT)/assets/common ../releases
+	cp packaging/ps4/icon0.png $(PKG_ROOT)/sce_sys/icon0.png
+	cp $(SAMPLE_SDL2)/sce_sys/about/right.sprx $(PKG_ROOT)/sce_sys/about/
+	cp $(SAMPLE_SDL2)/sce_module/libc.prx $(SAMPLE_SDL2)/sce_module/libSceFios2.prx $(PKG_ROOT)/sce_module/
+	cp -r packaging/common/. $(PKG_ROOT)/assets/common/
+	$(PKGTOOL) sfo_new $(PKG_ROOT)/sce_sys/param.sfo
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo APP_TYPE --type Integer --maxsize 4 --value 1
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo APP_VER --type Utf8 --maxsize 8 --value '$(PKG_VERSION)'
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo ATTRIBUTE --type Integer --maxsize 4 --value 0
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo CATEGORY --type Utf8 --maxsize 4 --value 'gd'
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo SYSTEM_VER --type Integer --maxsize 4 --value 0
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo TITLE --type Utf8 --maxsize 128 --value '$(TITLE)'
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
+	$(PKGTOOL) sfo_setentry $(PKG_ROOT)/sce_sys/param.sfo VERSION --type Utf8 --maxsize 8 --value '$(PKG_VERSION)'
+	sh packaging/ps4/make-gp4.sh '$(CONTENT_ID)' $(PKG_ROOT) $(PKG_ROOT)/pkg.gp4
+	# pkg_build resolves file paths relative to the gp4, so it lives in the root.
+	$(abspath $(PKGTOOL)) pkg_build $(PKG_ROOT)/pkg.gp4 $(BUILD)
+	cp $(PKG_FILE) $(RELEASE_PKG)
+	@echo "PS4 package created: $(RELEASE_PKG)"
+
+ps4-clean:
+	rm -rf $(BUILD)
