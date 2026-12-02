@@ -2452,6 +2452,10 @@ bypass retains the module, configured values, and automation. Parameters are
 byte values: left column 1–4, right column 5–8. Context text shows full names and
 decoded values. Old projects load with both slots OFF.
 
+The chooser's **Mix** category lists Transient, EQ, Compressor, OTT and
+Fatclipper, in that order. **Character** lists Amp, TAPESCAM, Saturation,
+Distortion, Destruction and Bitcrusher.
+
 The navigation display keeps the full F–M–I–P column visible throughout the
 instrument screens, including Insert FX and the instrument pool, and highlights
 the current screen.
@@ -2469,7 +2473,7 @@ the current screen.
 | Phaser | Rate, Depth, Feedback, Mix |
 | Rotary | Speed, Depth, Drive, Mix |
 | Saturation | Drive, Tone, Level, Mix |
-| Finisher | Low Cut, Fatness, Color, Ceiling, Release, Input Gain |
+| Fatclipper | Low Cut, Fatness, Color, Ceiling, Release, Input Gain |
 | Transient | Attack, Release, Mix, Attack Sensitivity, Attack Time, Release Sensitivity, Release Time |
 | Amp | Drive, Tone, Cabinet, Output, Mix, Bass, Mid, Treble |
 | Bitcrusher | Bit depth, Rate reduction, Tone, Mix |
@@ -2534,7 +2538,13 @@ can sound different or dry until Mix and the stages are edited.
 Saturation and distortion include output level or mix controls for balancing them
 against the unprocessed signal.
 
-**Finisher** is a creative end-of-chain processor inspired by the combination
+Distortion inserts have an Input range of -12 to +24 dB; Saturation
+inserts have a Drive range of 0 to +24 dB. Saturation's drive compensation
+stops increasing above +18 dB so the extra drive does not lower the wet level.
+These ranges also apply to existing inserts and automation: saved bytes are
+unchanged, but their decoded gain increases with the wider ranges.
+
+**Fatclipper** (formerly Finisher) is a creative end-of-chain processor inspired by the combination
 of compression and distortion in a loudness enhancer, not an exact emulation.
 Low Cut removes bass first. Fatness drives linked-stereo peak compression and
 saturation, adding up to 36 dB before the compressor. Color brightens the

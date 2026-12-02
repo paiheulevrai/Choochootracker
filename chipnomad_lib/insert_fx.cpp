@@ -33,7 +33,7 @@ static const InsertDescriptor descriptors[] = {
       {"Mix", "Mix", "%", 0, 1, 255, M::linear}}},
     {"Distortion",
      4,
-     {{"Input", "Input", "dB", -12, 12, 128, M::bipolar},
+     {{"Input", "Input", "dB", -12, 24, 128, M::bipolar},
       {"Mode", "Mode", "", 0, 4, 0, M::discrete},
       {"Output", "Output", "dB", -12, 12, 128, M::bipolar},
       {"Mix", "Mix", "%", 0, 1, 255, M::linear}}},
@@ -84,7 +84,7 @@ static const InsertDescriptor descriptors[] = {
       {"Mix", "Mix", "%", 0, 1, 128, M::linear}}},
     {"Saturation",
      4,
-     {{"Drive", "Drive", "dB", 0, 18, 80, M::linear},
+     {{"Drive", "Drive", "dB", 0, 24, 60, M::linear},
       {"Tone", "Tone", "Hz", 500, 18000, 220, M::exponential},
       {"Level", "Level", "dB", -12, 12, 128, M::bipolar},
       {"Mix", "Mix", "%", 0, 1, 255, M::linear}}},
@@ -184,13 +184,13 @@ static const InsertDescriptor descriptors[] = {
       {"LP", "Low-pass", "Hz", 20, 20000, 220, M::exponential},
       {"Mix", "Mix", "%", 0, 1, 160, M::linear},
       {"Duck Src", "Duck src", "", 0, 8, 0, M::discrete}}},
-    {"Finisher", 6,
+    {"Fatclipper", 6,
      {{"Low Cut", "Low cut", "Hz", 0, 200, 0, M::linear},
       {"Fatness", "Fatness", "%", 0, 1, 0, M::linear},
       {"Color", "Harmonic color", "%", 0, 1, 0, M::linear},
       {"Ceiling", "Ceiling", "dB", -12, 0, 234, M::linear},
       {"Release", "Release", "ms", 20, 500, 94, M::exponential},
-      {"In Gain", "Limiter input gain", "dB", 0, 24, 0, M::linear}}},
+      {"In Gain", "Limiter pre-gain", "dB", 0, 24, 0, M::linear}}},
     {"Transient", 7,
      {{"Attack", "Attack", "%", -1, 1, 128, M::bipolar},
       {"Release", "Release", "%", -1, 1, 128, M::bipolar},
@@ -1033,11 +1033,13 @@ struct InsertChain::Impl {
         }
         case insertSaturation: {
           float drive = powf(10.0f, p[0] / 20.0f);
+          // Keep extra drive above 18 dB from lowering the wet level.
+          float compensation = std::min(drive, powf(10.0f, 18.0f / 20.0f));
           float level = powf(10.0f, p[2] / 20.0f);
           for (int i = 0; i < n; ++i) {
             float dryL = l[i], dryR = r[i];
-            float wetL = lowpass(s, 0, audioTanh(dryL * drive) / drive) * level;
-            float wetR = lowpass(s, 1, audioTanh(dryR * drive) / drive) * level;
+            float wetL = lowpass(s, 0, audioTanh(dryL * drive) / compensation) * level;
+            float wetR = lowpass(s, 1, audioTanh(dryR * drive) / compensation) * level;
             l[i] = dryL + p[3] * (wetL - dryL);
             r[i] = dryR + p[3] * (wetR - dryR);
           }

@@ -66,6 +66,44 @@ void write(const char* path, const std::string& text) {
 }
 }  // namespace
 TEST_SUITE("track inserts") {
+  TEST_CASE("extended insert drives apply 24 dB and keep high-drive saturation audible") {
+    auto render = [](int module, int gain, float input) {
+      InsertConfig config[2]{};
+      insertSelect(&config[0], module);
+      insertEdit(&config[0], 0, gain);
+      InsertAutomation automation{};
+      InsertChain chain(48000);
+      chain.sync(config, &automation);
+      uint8_t effective[2][8];
+      values(config, effective);
+      std::vector<float> audio(4096 * 2, input);
+      chain.process(audio.data(), 4096, effective);
+      double energy = 0;
+      for (size_t i = audio.size() / 2; i < audio.size(); ++i)
+        energy += (double)audio[i] * audio[i];
+      return sqrt(energy / (audio.size() / 2));
+    };
+
+    const double neutral = render(insertDistortion, 128, .00001f);
+    CHECK(render(insertDistortion, 255, .00001f) / neutral ==
+          doctest::Approx(pow(10.0, 24.0 / 20.0)).epsilon(.01));
+    for (int value : {0, 60, 160, 191}) {
+      const float drive = powf(10.0f, (24.0f * value / 255.0f) / 20.0f);
+      CHECK(render(insertSaturation, value, .02f) ==
+            doctest::Approx(tanhf(.02f * drive) / drive).epsilon(.003));
+    }
+    const double saturated = render(insertSaturation, 255, .02f);
+    CHECK(saturated > render(insertSaturation, 191, .02f) * 1.8);
+    CHECK(saturated == doctest::Approx(tanhf(.02f * powf(10.0f, 24.0f / 20.0f)) /
+                                     powf(10.0f, 18.0f / 20.0f)).epsilon(.003));
+    for (int module : {insertDistortion, insertSaturation}) {
+      CHECK(insertMap(module, 0, 255) == doctest::Approx(24));
+      char text[32];
+      insertDescribe(text, sizeof(text), module, 0, 255);
+      CHECK(std::string(text).find("24") != std::string::npos);
+    }
+  }
+
   TEST_CASE("outgoing Trance Gate keeps its parameters while browsing inserts backwards") {
     InsertConfig config[2]{}, referenceConfig[2]{};
     InsertAutomation automation{}, referenceAutomation{};
@@ -1774,7 +1812,8 @@ TEST_SUITE("track inserts") {
     }
     CHECK(loaded->masterInserts[1].module == insertTapeEcho);
     CHECK(loaded->masterInserts[1].values[insertDuckSourceParameter(insertTapeEcho)] == 8);
-    for (int module : {insertFinisher, insertTransient, insertAmp}) {
+    for (int module : {insertFinisher, insertTransient, insertAmp,
+                       insertDistortion, insertSaturation}) {
       insertSelect(&p->trackInserts[0][0], module);
       insertSelect(&p->masterInserts[0], module);
       insertEdit(&p->trackInserts[0][0], 0, 211);
@@ -1783,7 +1822,7 @@ TEST_SUITE("track inserts") {
         insertEdit(&p->trackInserts[0][0], 5, 123);
         insertEdit(&p->masterInserts[0], 5, 234);
       }
-      if (module != insertFinisher) {
+      if (module == insertTransient || module == insertAmp) {
         insertEdit(&p->trackInserts[0][0], module == insertAmp ? 5 : 3, 0);
         insertEdit(&p->masterInserts[0], module == insertAmp ? 7 : 6, 255);
       }
@@ -1795,7 +1834,7 @@ TEST_SUITE("track inserts") {
       CHECK(loaded->masterInserts[0].values[0] == 77);
       CHECK(memcmp(loaded->trackInserts[0][0].values, p->trackInserts[0][0].values, 8) == 0);
       CHECK(memcmp(loaded->masterInserts[0].values, p->masterInserts[0].values, 8) == 0);
-      if (module != insertFinisher) {
+      if (module == insertTransient || module == insertAmp) {
         for (int i = module == insertAmp ? 5 : 3; i < insertDescriptor(module).count; ++i) {
           p->trackInserts[0][0].values[i] = 0;
           p->masterInserts[0].values[i] = 0;
@@ -2509,9 +2548,8 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
   auto& insert = chipnomadState->project.trackInserts[0][0];
   insertSelect(&insert, insertOff);
   const int popupOrder[] = {
-      insertOff, insertOTT, insertCompressor, insertParametricEQ,
-      insertFinisher, insertTransient,
-      insertDistortion, insertSaturation, insertBitcrusher, insertDestruction, insertTape, insertAmp,
+      insertOff, insertTransient, insertParametricEQ, insertCompressor, insertOTT, insertFinisher,
+      insertAmp, insertTape, insertSaturation, insertDistortion, insertDestruction, insertBitcrusher,
       insertChorus, insertPhaser, insertFlanger, insertTranceGate,
       insertRotary, insertDoubler, insertStereoWidth, insertCloudsReverb,
       insertBeadsReverb, insertPingPongDelay, insertTapeEcho, insertDiffusingEchoverb,
@@ -2532,9 +2570,10 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
   CHECK(selectionPopupIsFullWidth());
   screenSelectionPopup.fullRedraw();
   CHECK(std::string(mockGfxCells[4], 40).find("Character") != std::string::npos);
-  CHECK(std::string(mockGfxCells[2], 40).find("Distortion") != std::string::npos);
+  CHECK(std::string(mockGfxCells[2], 40).find("Amp") != std::string::npos);
+  CHECK(std::string(mockGfxCells[7], 40).find("Bitcrusher") != std::string::npos);
   for (const auto& entry : {std::pair<int, const char*>{insertCloudsReverb, "Reverb"},
-                             {insertDiffusingEchoverb, "Delay"}}) {
+                             {insertDiffusingEchoverb, "Delay"}, {insertFinisher, "Mix"}}) {
     screenInsertFXOpenTrack();
     insertSelect(&insert, entry.first);
     screenInsertFX.setup(-1);
@@ -2549,7 +2588,9 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
       found |= std::string(mockGfxCells[row], 18).find(entry.second) != std::string::npos;
     CHECK(found);
     CHECK(std::string(mockGfxCells[2], 40).find(entry.first == insertCloudsReverb ?
-      "Clouds Reverb" : "Ping-Pong") != std::string::npos);
+      "Clouds Reverb" : entry.first == insertFinisher ? "Transient" : "Ping-Pong") != std::string::npos);
+    if (entry.first == insertFinisher)
+      CHECK(std::string(mockGfxCells[6], 40).find("Fatclipper") != std::string::npos);
   }
   // Legacy category choosers keep their two-panel layout.
   SelectionItem items[] = {{"Existing", 0, nullptr, 0, nullptr}};
