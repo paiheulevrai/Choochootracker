@@ -207,7 +207,16 @@ static const InsertDescriptor descriptors[] = {
       {"Mix", "Mix", "%", 0, 1, 255, M::linear},
       {"Bass", "Bass", "dB", -12, 12, 128, M::bipolar},
       {"Mid", "Mid", "dB", -12, 12, 128, M::bipolar},
-      {"Treble", "Treble", "dB", -12, 12, 128, M::bipolar}}}};
+      {"Treble", "Treble", "dB", -12, 12, 128, M::bipolar}}},
+    {"CLAP", 8,
+     {{"CP1", "Parameter 1", "", 0, 1, 0, M::linear},
+      {"CP2", "Parameter 2", "", 0, 1, 0, M::linear},
+      {"CP3", "Parameter 3", "", 0, 1, 0, M::linear},
+      {"CP4", "Parameter 4", "", 0, 1, 0, M::linear},
+      {"CP5", "Parameter 5", "", 0, 1, 0, M::linear},
+      {"CP6", "Parameter 6", "", 0, 1, 0, M::linear},
+      {"CP7", "Parameter 7", "", 0, 1, 0, M::linear},
+      {"CP8", "Parameter 8", "", 0, 1, 0, M::linear}}}};
 static_assert(sizeof(descriptors) / sizeof(descriptors[0]) == insertModuleCount,
               "Stable module catalogue");
 const InsertDescriptor& insertDescriptor(int m) {
@@ -272,7 +281,10 @@ float insertMap(int m, int p, int v) {
   return a.minimum + (a.maximum - a.minimum) * x;
 }
 void insertSelect(InsertConfig* c, int m) {
+  const uint8_t previousModule = c->module;
   c->module = m >= 0 && m < insertModuleCount ? m : 0;
+  if (previousModule != c->module || c->module != insertClap)
+    std::memset(&c->clap, 0, sizeof(c->clap));
   c->bypass = 0;
   ++c->selection;
   for (int i = 0; i < 8; ++i) {

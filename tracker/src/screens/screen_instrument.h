@@ -60,6 +60,7 @@ extern ScreenData screenInstrumentMonk;
 bool instrumentMonkTouchCell(int col, int row, int* targetCol, int* targetRow);
 extern ScreenData screenInstrumentSintered;
 extern ScreenData screenInstrumentBass808;
+extern ScreenData screenInstrumentClap;
 extern ScreenData screenInstrumentMidi;
 extern ScreenData screenInstrumentOPLL;
 extern ScreenData screenInstrumentOPL;

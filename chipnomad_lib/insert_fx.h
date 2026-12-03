@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 extern "C++" {
+#include "project_instruments.h"
 #include "beads_pool.h"
 #include "spatial_insert_pool.h"
 enum InsertModule : uint8_t {
@@ -32,6 +33,7 @@ enum InsertModule : uint8_t {
   insertFinisher,
   insertTransient,
   insertAmp,
+  insertClap,
   insertModuleCount
 };
 enum class InsertMapping : uint8_t { linear, exponential, bipolar, discrete };
@@ -52,6 +54,7 @@ struct InsertConfig {
   uint8_t module, bypass, values[8];
   // UI edit tokens cross the project snapshot but are never serialized.
   uint32_t edits[8], selection;
+  ClapPluginConfig clap;
 };
 struct InsertAutomation {
   uint8_t values[2][8], valid[2];

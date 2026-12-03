@@ -4,19 +4,80 @@
 #include "selection_popup.h"
 #include "utils.h"
 #include "audio_manager.h"
+#include "clap_host.h"
 #include <stdio.h>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "external/clap/include/clap/ext/params.h"
 
 static void fullRedraw();
 static int onInput(int, int, int);
+static void openClapPluginPicker(int slot);
 static int moduleButtonDown;
 static int popupSlot;
 static int displayedCpuLoad = -1;
 static bool master;
+static int parameterPopupSlot;
+static int parameterButtonDown;
+static std::vector<chipnomad::clap_host::Descriptor> clapDescriptors;
+static std::vector<chipnomad::clap_host::Parameter> clapParameters[2];
+static std::vector<SelectionItem> clapPluginItems;
+static std::vector<SelectionItem> clapParameterItems;
+static std::string cachedPluginId[2];
+static bool clapPluginAvailable[2];
 static int columns(int) { return 2; }
 static int y(int row) { return 3 + row + (row >= 5 ? 2 : 0); }
 static InsertConfig& config(int row) {
   return master ? chipnomadState->project.masterInserts[row / 5] :
                   chipnomadState->project.trackInserts[*pSongTrack][row / 5];
+}
+static void refreshClapParameters(const InsertConfig& c, int slot) {
+  if (c.module != insertClap) {
+    cachedPluginId[slot].clear();
+    clapParameters[slot].clear();
+    clapPluginAvailable[slot] = false;
+    return;
+  }
+  if (cachedPluginId[slot] == c.clap.pluginId) return;
+  cachedPluginId[slot] = c.clap.pluginId;
+  clapParameters[slot].clear();
+  clapPluginAvailable[slot] = false;
+  if (!cachedPluginId[slot].empty()) {
+    bool found = false;
+    for (const auto& descriptor : chipnomad::clap_host::scan()) {
+      if (descriptor.id != cachedPluginId[slot] || !descriptor.audio_effect) continue;
+      found = true;
+      std::string error;
+      auto plugin = chipnomad::clap_host::Plugin::open(descriptor.path, descriptor.id, &error);
+      if (!plugin) {
+        screenMessage(MESSAGE_TIME_ERROR, "CLAP: %s", error.c_str());
+        break;
+      }
+      if (c.clap.stateSize > CLAP_STATE_CAPACITY) {
+        screenMessage(MESSAGE_TIME_ERROR, "Invalid CLAP state size");
+        break;
+      }
+      if (c.clap.stateSize) {
+        std::vector<uint8_t> state(c.clap.stateSize);
+        if (!clapStateCopy(c.clap.stateHandle, state.data(), c.clap.stateSize) ||
+            !plugin->load_state(state))
+          screenMessage(MESSAGE_TIME_ERROR, "CLAP state could not be restored");
+      }
+      clapParameters[slot] = plugin->parameters();
+      clapPluginAvailable[slot] = true;
+      break;
+    }
+    if (!found) screenMessage(MESSAGE_TIME_ERROR, "CLAP plugin not found");
+  }
+}
+static const chipnomad::clap_host::Parameter* clapParameter(const InsertConfig& c, int chainSlot, int slot) {
+  if (slot < 0 || slot >= c.clap.parameterCount) return nullptr;
+  for (const auto& parameter : clapParameters[chainSlot])
+    if (parameter.id == c.clap.parameterIds[slot]) return &parameter;
+  return nullptr;
 }
 static int parameter(int col, int row) {
   int index = col * 4 + row % 5 - 1;
@@ -45,6 +106,13 @@ static void hint(int col, int row) {
   auto& c = config(row);
   int p = parameter(col, row);
   if (row % 5) {
+    if (c.module == insertClap) {
+      refreshClapParameters(c, row / 5);
+      const auto* selected = clapParameter(c, row / 5, p);
+      screenMessage(0, "F%d%d %s", row / 5 + 1, p + 1,
+                    selected ? selected->name.c_str() : "Select parameter");
+      return;
+    }
     char decoded[32];
     insertDescribe(decoded, sizeof(decoded), c.module, p, c.values[p]);
     if (c.module == insertTranceGate && p == 0 && c.values[p] >= tranceGateUserFirst)
@@ -63,6 +131,7 @@ static void cursor(int col, int row) {
 }
 static void field(int col, int row, CellState) {
   auto& c = config(row);
+  if (c.module == insertClap) refreshClapParameters(c, row / 5);
   gfxSetFgColor(appSettings.colorScheme.textDefault);
   int x = col * 17;
   gfxClearRect(x, y(row), 17, 1);
@@ -74,6 +143,21 @@ static void field(int col, int row, CellState) {
   } else if (valid(col, row)) {
     int p = parameter(col, row);
     char label[16];
+    if (c.module == insertClap) {
+      const auto* selected = clapParameter(c, row / 5, p);
+      snprintf(label, sizeof(label), "%.15s", selected ? selected->name.c_str() :
+               (p < c.clap.parameterCount ? c.clap.parameterNames[p] :
+                (clapPluginAvailable[row / 5] ? "Select" : "---")));
+      gfxSetFgColor(appSettings.colorScheme.textLabel);
+      gfxPrintf(x, y(row), "%d %-8s", p + 1, label);
+      gfxSetFgColor(appSettings.colorScheme.textValue);
+      if (selected) {
+        const double value = selected->min_value +
+          (selected->max_value - selected->min_value) * c.values[p] / 255.0;
+        gfxPrintf(x + 12, y(row), "%.4g", value);
+      }
+      return;
+    }
     snprintf(label, sizeof(label), "%s", insertDescriptor(c.module).parameters[p].label);
     if (c.module == insertFormant && p == 0)
       snprintf(label, sizeof(label), "%s", c.values[0] ? "CUSTOM" : "MODE VOW");
@@ -98,12 +182,28 @@ static int edit(int col, int row, CellEditAction action) {
     if (handled) {
       if (col)
         c.bypass = v;
-      else if (c.module != v)
+      else if (c.module != v) {
         insertSelect(&c, v);
+        if (c.module == insertClap) {
+          projectModified = 1;
+          openClapPluginPicker(row / 5);
+          return 1;
+        }
+      }
     }
   } else {
     int p = parameter(col, row);
     uint8_t v = c.values[p];
+    if (c.module == insertClap) {
+      if (!col) return 0;
+      refreshClapParameters(c, row / 5);
+      const auto* selected = clapParameter(c, row / 5, p);
+      if (!selected || selected->max_value <= selected->min_value ||
+          !edit8noLast(action, &v, 1, 0, 255)) return 0;
+      insertEdit(&c, p, v);
+      c.clap.parameterValues[p] = v / 255.0;
+      handled = 1;
+    } else {
     const auto& a = insertDescriptor(c.module).parameters[p];
     // Shape/Freeze is a packed byte, discrete for DSP slew rather than an enum.
     const bool packedShapeFreeze = c.module == insertBeads && p == 6;
@@ -113,6 +213,7 @@ static int edit(int col, int row, CellEditAction action) {
                           a.mapping == InsertMapping::discrete && !packedShapeFreeze ? 1 : 16,
                           a.mapping == InsertMapping::discrete ? (int)a.minimum : 0, maximum);
     if (handled) insertEdit(&c, p, v);
+    }
   }
   if (handled) {
     projectModified = 1;
@@ -150,9 +251,112 @@ static void fullRedraw() {
   }
   screenFullRedraw(&data);
 }
-static void selected(int module) {
-  insertSelect(&config(popupSlot * 5), module);
+static void selectClapPlugin(int index) {
+  if (index < 0 || index >= (int)clapDescriptors.size()) return;
+  auto& c = config(popupSlot * 5);
+  const auto& descriptor = clapDescriptors[index];
+  std::memset(&c.clap, 0, sizeof(c.clap));
+  std::snprintf(c.clap.pluginId, sizeof(c.clap.pluginId), "%s", descriptor.id.c_str());
+  cachedPluginId[popupSlot].clear();
   projectModified = 1;
+  screenSetup(&screenInsertFX, -1);
+}
+static void cancelClapPlugin() { screenSetup(&screenInsertFX, -1); }
+static void openClapPluginPicker(int slot) {
+  popupSlot = slot;
+  clapDescriptors.clear();
+  clapPluginItems.clear();
+  for (const auto& descriptor : chipnomad::clap_host::scan())
+    if (descriptor.audio_effect) clapDescriptors.push_back(descriptor);
+  for (int i = 0; i < (int)clapDescriptors.size(); ++i)
+    clapPluginItems.push_back({clapDescriptors[i].name.c_str(), i, nullptr, 0, nullptr});
+  if (clapPluginItems.empty()) {
+    screenMessage(MESSAGE_TIME_ERROR, "No CLAP effects found");
+    screenSetup(&screenInsertFX, -1);
+    return;
+  }
+  selectionPopupSetup("CLAP EFFECT", clapPluginItems.data(), (int)clapPluginItems.size(),
+                      -1, selectClapPlugin, cancelClapPlugin, true);
+  screenSetup(&screenSelectionPopup, 0);
+}
+static int selectedClapParameterIndex(const InsertConfig& c, int slot) {
+  if (slot < 0 || slot >= c.clap.parameterCount) return -1;
+  for (int i = 0; i < (int)clapParameters[popupSlot].size(); ++i)
+    if (clapParameters[popupSlot][i].id == c.clap.parameterIds[slot]) return i;
+  return -1;
+}
+static void selectClapParameter(int index) {
+  auto& c = config(popupSlot * 5);
+  if (parameterPopupSlot < 0 || parameterPopupSlot > c.clap.parameterCount) return;
+  if (index < 0) {
+    if (parameterPopupSlot >= c.clap.parameterCount) return;
+    for (int i = parameterPopupSlot; i + 1 < c.clap.parameterCount; ++i) {
+      c.clap.parameterIds[i] = c.clap.parameterIds[i + 1];
+      std::memcpy(c.clap.parameterNames[i], c.clap.parameterNames[i + 1],
+                  sizeof(c.clap.parameterNames[i]));
+      c.clap.parameterValues[i] = c.clap.parameterValues[i + 1];
+      c.values[i] = c.values[i + 1];
+      ++c.edits[i];
+    }
+    --c.clap.parameterCount;
+  } else {
+    if (index >= (int)clapParameters[popupSlot].size() ||
+        parameterPopupSlot >= CLAP_SELECTED_PARAMETER_COUNT) return;
+    const auto& parameter = clapParameters[popupSlot][index];
+    for (int i = 0; i < c.clap.parameterCount; ++i) {
+      if (i != parameterPopupSlot && c.clap.parameterIds[i] == parameter.id) {
+        screenMessage(MESSAGE_TIME_ERROR, "Parameter already selected");
+        screenSetup(&screenInsertFX, -1);
+        return;
+      }
+    }
+    c.clap.parameterIds[parameterPopupSlot] = parameter.id;
+    const double range = parameter.max_value - parameter.min_value;
+    const double value = parameter.value_available ? parameter.value : parameter.default_value;
+    const double normalizedValue = range > 0
+      ? std::clamp((value - parameter.min_value) / range, 0.0, 1.0) : 0.0;
+    c.clap.parameterValues[parameterPopupSlot] = normalizedValue;
+    std::snprintf(c.clap.parameterNames[parameterPopupSlot],
+                  sizeof(c.clap.parameterNames[parameterPopupSlot]), "%s", parameter.name.c_str());
+    for (char& ch : c.clap.parameterNames[parameterPopupSlot])
+      if ((unsigned char)ch < 32 || (unsigned char)ch == 127) ch = ' ';
+    const int normalized = (int)(normalizedValue * 255.0 + 0.5);
+    c.values[parameterPopupSlot] = (uint8_t)std::clamp(normalized, 0, 255);
+    ++c.edits[parameterPopupSlot];
+    if (parameterPopupSlot == c.clap.parameterCount) ++c.clap.parameterCount;
+  }
+  projectModified = 1;
+  screenSetup(&screenInsertFX, -1);
+}
+static void cancelClapParameter() { screenSetup(&screenInsertFX, -1); }
+static void openClapParameterPicker(int chainSlot, int slot) {
+  const auto& c = config(chainSlot * 5);
+  refreshClapParameters(c, chainSlot);
+  if (!clapPluginAvailable[chainSlot] || slot < 0 ||
+      slot > c.clap.parameterCount || slot >= CLAP_SELECTED_PARAMETER_COUNT) return;
+  popupSlot = chainSlot;
+  parameterPopupSlot = slot;
+  clapParameterItems.clear();
+  clapParameterItems.push_back({"<None>", -1, nullptr, 0, nullptr});
+  for (int i = 0; i < (int)clapParameters[chainSlot].size(); ++i) {
+    const auto& parameter = clapParameters[chainSlot][i];
+    if (parameter.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY)) continue;
+    clapParameterItems.push_back({parameter.name.c_str(), i, nullptr, 0, nullptr});
+  }
+  selectionPopupSetup("CLAP PARAMETER", clapParameterItems.data(),
+                      (int)clapParameterItems.size(),
+                      selectedClapParameterIndex(c, slot),
+                      selectClapParameter, cancelClapParameter, true);
+  screenSetup(&screenSelectionPopup, 0);
+}
+static void selected(int module) {
+  auto& c = config(popupSlot * 5);
+  insertSelect(&c, module);
+  projectModified = 1;
+  if (module == insertClap) {
+    openClapPluginPicker(popupSlot);
+    return;
+  }
   screenSetup(&screenInsertFX, -1);
 }
 static void cancelled() { screenSetup(&screenInsertFX, -1); }
@@ -196,6 +400,9 @@ static const SelectionItem texture[] = {
   {"Beads", insertBeads, nullptr, 0, nullptr},
   {"Vowel Filter", insertFormant, nullptr, 0, nullptr},
 };
+static const SelectionItem clap[] = {
+  {"CLAP effect", insertClap, nullptr, 0, nullptr},
+};
 static const SelectionItem insertCategories[] = {
   {"OFF", insertOff, nullptr, 0, nullptr},
   {"Mix", -1, mix, (int)(sizeof(mix) / sizeof(mix[0])), nullptr},
@@ -205,6 +412,7 @@ static const SelectionItem insertCategories[] = {
   {"Reverb", -1, reverb, (int)(sizeof(reverb) / sizeof(reverb[0])), nullptr},
   {"Delay", -1, delay, (int)(sizeof(delay) / sizeof(delay[0])), nullptr},
   {"Texture", -1, texture, (int)(sizeof(texture) / sizeof(texture[0])), nullptr},
+  {"CLAP", -1, clap, (int)(sizeof(clap) / sizeof(clap[0])), nullptr},
 };
 
 static int cycleInsertModule(int module, int direction) {
@@ -233,13 +441,27 @@ static int onInput(int down, int keys, int taps) {
       return 1;
     }
   }
+  if (data.cursorRow % 5 && data.cursorCol == 0 &&
+      config(data.cursorRow).module == insertClap) {
+    auto input = popupEditInput(down, keys, &parameterButtonDown);
+    if (input == PopupEditInput::hold) return 1;
+    if (input == PopupEditInput::open) {
+      openClapParameterPicker(data.cursorRow / 5, parameter(data.cursorCol, data.cursorRow));
+      return 1;
+    }
+  }
   if (data.cursorRow % 5 == 0 && data.cursorCol == 0) {
     auto input = popupEditInput(down, keys, &moduleButtonDown);
     if (input == PopupEditInput::hold) return 1;
     if (input == PopupEditInput::cycle) {
       auto& c = config(data.cursorRow);
-      insertSelect(&c, cycleInsertModule(c.module, (keys & keyLeft) ? -1 : 1));
+      int next = cycleInsertModule(c.module, (keys & keyLeft) ? -1 : 1);
+      insertSelect(&c, next);
       projectModified = 1;
+      if (next == insertClap) {
+        openClapPluginPicker(data.cursorRow / 5);
+        return 1;
+      }
       fullRedraw();
       return 1;
     }

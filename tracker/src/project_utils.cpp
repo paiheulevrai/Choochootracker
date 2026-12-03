@@ -108,6 +108,8 @@ const char* instrumentTypeName(InstrumentType type) {
       return "Sintered";
     case InstrumentType::Bass808:
       return "Fatty";
+    case InstrumentType::Clap:
+      return "CLAP";
     case InstrumentType::Midi:
       return "MIDI Out";
     case InstrumentType::OPLL:

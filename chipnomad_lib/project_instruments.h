@@ -44,10 +44,26 @@ enum class InstrumentType : uint8_t {
   Layer = 31,
   DigiSophie = 32,
   Bass808 = 33,           // Modern 808 sustained bass synth (NOT a TR-808 kick recreation)
+  Clap = 34,
   totalCount,
 };
 
 constexpr int INSTRUMENT_LAYER_COUNT = 3;
+constexpr int CLAP_SELECTED_PARAMETER_COUNT = 8;
+constexpr int CLAP_STATE_CAPACITY = 16384; // shortcut: states above 16 KiB cannot be saved; raise if real plugins need more.
+
+struct ClapPluginConfig {
+  char pluginId[256];
+  uint8_t parameterCount;
+  uint32_t parameterIds[CLAP_SELECTED_PARAMETER_COUNT];
+  char parameterNames[CLAP_SELECTED_PARAMETER_COUNT][32];
+  double parameterValues[CLAP_SELECTED_PARAMETER_COUNT];
+  uint32_t stateHandle;
+  uint16_t stateSize;
+};
+
+bool clapStateStore(const uint8_t* data, uint16_t size, uint32_t* handle);
+bool clapStateCopy(uint32_t handle, uint8_t* data, uint16_t size);
 
 struct InstrumentLayerEntry {
   uint8_t instrument; // Project slot, or EMPTY_VALUE_8.
@@ -629,6 +645,7 @@ union InstrumentChipData {
   InstrumentVoicePostSettings audioIn;
   InstrumentLayer layer;
   InstrumentBass808 bass808;
+  ClapPluginConfig clap;
 };
 
 // A project has a pool of three-band EQs, and an instrument can use one of
@@ -676,7 +693,7 @@ struct InstrumentFunctions {
 // This is metadata, not an audio abstraction: renderers keep their typed
 // paths while screens, validation and motion routing share this one catalogue.
 enum class InstrumentCategory : uint8_t { none, chip, sample, synth, drums, utility, fm };
-enum class InstrumentScreenKind : uint8_t { none, ay1, ay2, aySample, braids, sample, scwf, byowtbl, plaits, achchid, drumSynth, mme, sintered, midi, opll, opl, simpleChip, dx7, soundfont, monk, audioIn, layer, bass808 };
+enum class InstrumentScreenKind : uint8_t { none, ay1, ay2, aySample, braids, sample, scwf, byowtbl, plaits, achchid, drumSynth, mme, sintered, midi, opll, opl, simpleChip, dx7, soundfont, monk, audioIn, layer, bass808, clap };
 enum class InstrumentMotionValue : uint8_t { raw, speed, cutoff };
 
 static constexpr FXId instrumentNoFX = FX_ID_EMPTY;
@@ -794,7 +811,8 @@ enum GenericModDestination {
   // Appended to preserve the numeric destinations stored by existing songs.
   genericModInstrumentPan = genericModFirstDirectFM + 78,
   genericModTrackPan,
-  genericModTotalCount,
+  genericModFirstClapParameter,
+  genericModTotalCount = genericModFirstClapParameter + CLAP_SELECTED_PARAMETER_COUNT,
 };
 
 bool nativeFMModTarget(int generic,int* fx,int* op);

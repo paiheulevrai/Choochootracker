@@ -15,6 +15,70 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <vector>
+
+static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLength,
+                        uint16_t capacity) {
+  char* line = peekLine(file);
+  unsigned length;
+  char extra;
+  if (!line || sscanf(line, "- Length: %x %c", &length, &extra) != 1 ||
+      length != expectedLength || length > capacity) return 1;
+  consumeLine(file);
+  line = peekLine(file);
+  if (!line || strncmp(line, "- Data:", 7) != 0) return 1;
+  consumeLine(file);
+  uint8_t* data = NULL;
+  uint16_t dataLength = expectedLength;
+  if (loadBinaryData(file, &data, &dataLength, capacity)) return 1;
+  memcpy(destination, data, expectedLength);
+  free(data);
+  return 0;
+}
+
+static int loadInstrumentClap(FILE* file, Instrument* instrument) {
+  char* line = peekLine(file);
+  if (!line || strncmp(line, "- CLAP plugin: ", 14) != 0) return 0;
+  unsigned idLength, parameterCount, stateSize;
+  char extra;
+  if (sscanf(line + 14, "%u,%u,%u %c", &idLength, &parameterCount, &stateSize, &extra) != 3 ||
+      idLength >= sizeof(instrument->chip.clap.pluginId) ||
+      parameterCount > CLAP_SELECTED_PARAMETER_COUNT || stateSize > CLAP_STATE_CAPACITY) return 1;
+  consumeLine(file);
+  auto& config = instrument->chip.clap;
+  if (idLength) {
+    uint8_t id[sizeof(config.pluginId)] = {};
+    if (loadClapBlob(file, id, (uint16_t)idLength, sizeof(id)) ||
+        memchr(id, 0, idLength) != NULL) return 1;
+    memcpy(config.pluginId, id, idLength);
+    config.pluginId[idLength] = 0;
+  }
+  config.parameterCount = (uint8_t)parameterCount;
+  for (unsigned i = 0; i < parameterCount; ++i) {
+    uint32_t id;
+    double value;
+    char name[sizeof(config.parameterNames[i])] = {};
+    line = peekLine(file);
+    int fields = line ? sscanf(line, "- CLAP parameter: %u,%lf,%31[^\n]", &id, &value, name) : 0;
+    if (fields < 2 || id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) return 1;
+    for (unsigned previous = 0; previous < i; ++previous)
+      if (config.parameterIds[previous] == id) return 1;
+    config.parameterIds[i] = id;
+    snprintf(config.parameterNames[i], sizeof(config.parameterNames[i]), "%s", name);
+    config.parameterValues[i] = value;
+    consumeLine(file);
+  }
+  config.stateSize = (uint16_t)stateSize;
+  if (!stateSize) return clapStateStore(NULL, 0, &config.stateHandle) ? 0 : 1;
+  std::vector<uint8_t> state(stateSize);
+  if (loadClapBlob(file, state.data(), config.stateSize, CLAP_STATE_CAPACITY)) return 1;
+  if (!clapStateStore(state.data(), config.stateSize, &config.stateHandle)) {
+    snprintf(projectFileError, 40, "CLAP state pool is full");
+    return 1;
+  }
+  return 0;
+}
 
 // Load AY1 instrument data (legacy format - version 1.0)
 static int loadInstrumentAY1Legacy(FILE* file, Instrument* instrument) {
@@ -684,6 +748,43 @@ static void loadInstrumentEQLine(const char* line, Instrument* instrument) {
     instrument->eq = (uint8_t)bank;
 }
 
+static int saveInstrumentClap(FILE* file, Instrument* instrument) {
+  const auto& config = instrument->chip.clap;
+  const char* terminator = (const char*)memchr(config.pluginId, 0, sizeof(config.pluginId));
+  if (!terminator || config.parameterCount > CLAP_SELECTED_PARAMETER_COUNT ||
+      config.stateSize > CLAP_STATE_CAPACITY) {
+    snprintf(projectFileError, 40, "Invalid CLAP instrument data");
+    return 1;
+  }
+  const unsigned idLength = (unsigned)(terminator - config.pluginId);
+  fprintf(file, "- CLAP plugin: %u,%u,%u\n", idLength, config.parameterCount, config.stateSize);
+  if (idLength && saveBinaryData(file, (const uint8_t*)config.pluginId, (uint16_t)idLength)) return 1;
+  for (unsigned i = 0; i < config.parameterCount; ++i) {
+    if (config.parameterIds[i] == UINT32_MAX || !isfinite(config.parameterValues[i]) ||
+        config.parameterValues[i] < 0 || config.parameterValues[i] > 1 ||
+        !memchr(config.parameterNames[i], 0, sizeof(config.parameterNames[i]))) {
+      snprintf(projectFileError, 40, "Invalid CLAP parameter data");
+      return 1;
+    }
+    for (const unsigned char* p = (const unsigned char*)config.parameterNames[i]; *p; ++p)
+      if (*p < 32 || *p == 127) {
+        snprintf(projectFileError, 40, "Invalid CLAP parameter name");
+        return 1;
+      }
+    for (unsigned previous = 0; previous < i; ++previous)
+      if (config.parameterIds[previous] == config.parameterIds[i]) return 1;
+    fprintf(file, "- CLAP parameter: %u,%.17g,%s\n",
+            config.parameterIds[i], config.parameterValues[i], config.parameterNames[i]);
+  }
+  if (!config.stateSize) return 0;
+  std::vector<uint8_t> state(config.stateSize);
+  if (!clapStateCopy(config.stateHandle, state.data(), config.stateSize)) {
+    snprintf(projectFileError, 40, "Invalid CLAP instrument state");
+    return 1;
+  }
+  return saveBinaryData(file, state.data(), config.stateSize);
+}
+
 // Main load function
 int instrumentLoadData(FILE* file, Instrument* instrument, Project* p) {
   instrumentClear(instrument);
@@ -813,6 +914,9 @@ int instrumentLoadData(FILE* file, Instrument* instrument, Project* p) {
         break;
       case InstrumentType::Bass808:
         if (loadInstrumentBass808(file, instrument)) return 1;
+        break;
+      case InstrumentType::Clap:
+        if (loadInstrumentClap(file, instrument)) return 1;
         break;
       case InstrumentType::SID:
         if(projectFileVersion<7||loadSIDData(file,instrument))return 1;break;
@@ -1246,6 +1350,9 @@ int instrumentSaveData(FILE* file, int idx, Instrument* instrument) {
       break;
     case InstrumentType::Bass808:
       saveInstrumentBass808(file, instrument);
+      break;
+    case InstrumentType::Clap:
+      if (saveInstrumentClap(file, instrument)) return 1;
       break;
     case InstrumentType::SID:
       saveSIDData(file,instrument);break;

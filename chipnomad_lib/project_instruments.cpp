@@ -1,7 +1,53 @@
 #include <string.h>
 #include <algorithm>
+#include <mutex>
 #include <vector>
 #include "project_instruments.h"
+
+namespace {
+struct ClapStatePool {
+  std::mutex mutex;
+  std::vector<std::vector<uint8_t>> states;
+  size_t storedBytes = 0;
+};
+ClapStatePool& clapStatePool() {
+  static ClapStatePool pool;
+  return pool;
+}
+}
+
+bool clapStateStore(const uint8_t* data, uint16_t size, uint32_t* handle) {
+  if (!handle || (size && !data) || size > CLAP_STATE_CAPACITY) return false;
+  if (!size) {
+    *handle = 0;
+    return true;
+  }
+  auto& pool = clapStatePool();
+  // shortcut: the immutable per-process pool is capped at 8 MiB; raise if projects need more saved plugin state.
+  constexpr size_t maxStoredBytes = 8 * 1024 * 1024;
+  std::lock_guard<std::mutex> lock(pool.mutex);
+  for (size_t i = 0; i < pool.states.size(); ++i) {
+    if (pool.states[i].size() == size && !memcmp(pool.states[i].data(), data, size)) {
+      *handle = (uint32_t)i + 1;
+      return true;
+    }
+  }
+  if (pool.storedBytes + size > maxStoredBytes || pool.states.size() >= UINT32_MAX - 1) return false;
+  pool.states.emplace_back(data, data + size);
+  pool.storedBytes += size;
+  *handle = (uint32_t)pool.states.size();
+  return true;
+}
+
+bool clapStateCopy(uint32_t handle, uint8_t* data, uint16_t size) {
+  if (!handle) return size == 0;
+  auto& pool = clapStatePool();
+  std::lock_guard<std::mutex> lock(pool.mutex);
+  const size_t index = (size_t)handle - 1;
+  if (!data || index >= pool.states.size() || pool.states[index].size() != size) return false;
+  memcpy(data, pool.states[index].data(), size);
+  return true;
+}
 
 const char* audioModulationModeName(AudioModulationMode mode) {
   static const char* names[] = {"ENV", "WAVE", "AM", "RING", "--", "--", "DIODE", "FOLD", "XOR", "COMPARE", "VOCODER"};
@@ -494,6 +540,14 @@ static int initBass808Instrument(Instrument* instrument) {
 }
 static int freeBass808Instrument(Instrument* instrument) { freeCommon(instrument); return 0; }
 
+static const char* modNameClap(int) { return "Off"; }
+static int initClapInstrument(Instrument* instrument) {
+  initCommon(instrument);
+  instrument->type = InstrumentType::Clap;
+  return 0;
+}
+static int freeClapInstrument(Instrument* instrument) { freeCommon(instrument); return 0; }
+
 static const char* modNameMidi(int modIndex) {
   return "Off";
 }
@@ -558,6 +612,7 @@ static const InstrumentModDestination destMonk[] = {N,D("Volume",instrumentNoFX,
 static const InstrumentModDestination destMME[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Waves",fxMWV,255,InstrumentMotionValue::raw),D("Interval",fxMIN,255,InstrumentMotionValue::raw),D("Amount",fxMAM,255,InstrumentMotionValue::raw),D("Flow",fxMFL,255,InstrumentMotionValue::raw),D("Feedback",fxMFB,255,InstrumentMotionValue::raw),D("Shaper",fxMSH,255,InstrumentMotionValue::raw),D("Cutoff",fxMCF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxMRS,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destSintered[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Decay",fxSDC,255,InstrumentMotionValue::raw),D("Mod",fxSMD,255,InstrumentMotionValue::raw),D("A",fxSA,255,InstrumentMotionValue::raw),D("B",fxSB,255,InstrumentMotionValue::raw),D("Motion",fxSMO,255,InstrumentMotionValue::raw),D("C",fxSC,255,InstrumentMotionValue::raw),D("Cutoff",fxSCF3,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxSRS3,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destBass808[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("OSC",fxBWF,3,InstrumentMotionValue::raw),D("Sub",fxBSW,4,InstrumentMotionValue::raw),D("SubLvl",fxBSL,255,InstrumentMotionValue::raw),D("Drive",fxBDR,255,InstrumentMotionValue::raw),D("Glide",fxGLD,255,InstrumentMotionValue::raw),D("Cutoff",fxB80CF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxB80RS,255,InstrumentMotionValue::raw)};
+static const InstrumentModDestination destClap[]={N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destMidi[] = {N};
 static const InstrumentModDestination destOPLL[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw)};
 #undef N
@@ -579,6 +634,10 @@ static const InstrumentFX fxMME[]={F(fxMMD,"MMD"),F(fxMWV,"MWV"),F(fxMIN,"MIN"),
 static const InstrumentFX fxSoundFont[]={F(fxFPT,"FPT"),F(fxFCF,"FCF"),F(fxFRS,"FRS"),F(fxFAT,"FAT"),F(fxFHD,"FHD"),F(fxFDC,"FDC"),F(fxFSU,"FSU"),F(fxFRL,"FRL")};
 static const InstrumentFX fxSintered[]={F(fxSMDL,"SMD"),F(fxSDC,"SDC"),F(fxSMD,"SMP"),F(fxSA,"SMA"),F(fxSB,"SMB"),F(fxSMO,"SMO"),F(fxSC,"SMC"),F(fxSCF3,"SCF"),F(fxSRS3,"SRS")};
 static const InstrumentFX fxBass808[]={F(fxBWF,"BWF"),F(fxBSW,"BSW"),F(fxBSL,"BSL"),F(fxBDR,"BDR"),F(fxGLD,"GLD"),F(fxB80CF,"BCF"),F(fxB80RS,"BRS")};
+static const InstrumentFX fxClap[]={
+  F(fxCLP1,"CP1"),F(fxCLP2,"CP2"),F(fxCLP3,"CP3"),F(fxCLP4,"CP4"),
+  F(fxCLP5,"CP5"),F(fxCLP6,"CP6"),F(fxCLP7,"CP7"),F(fxCLP8,"CP8")
+};
 static const InstrumentFX fxMidi[]={F(fxMC1,"MC1"),F(fxMC2,"MC2"),F(fxMC3,"MC3"),F(fxMC4,"MC4"),F(fxMLG,"MLG"),F(fxMLN,"MLN")};
 #undef F
 #define COUNT(a) (uint8_t)(sizeof(a) / sizeof((a)[0]))
@@ -618,6 +677,7 @@ static const InstrumentDefinition instrumentDefinitions[] = {
   {"Layer",InstrumentCategory::utility,InstrumentScreenKind::layer,destLayer,COUNT(destLayer),fxLayer,COUNT(fxLayer),{7,modNameNone,initLayerInstrument,freeNoneInstrument,0,0}},
   {"DigiSophie",InstrumentCategory::drums,InstrumentScreenKind::drumSynth,destDigiSophie,COUNT(destDigiSophie),fxDrumSynth,COUNT(fxDrumSynth),{10,modNameDigiSophie,initDigiSophieInstrument,freeDrumSynthInstrument,1,0}},
   {"Fatty",InstrumentCategory::synth,InstrumentScreenKind::bass808,destBass808,COUNT(destBass808),fxBass808,COUNT(fxBass808),{9,modNameBass808,initBass808Instrument,freeBass808Instrument,1,0}},
+  {"CLAP",InstrumentCategory::synth,InstrumentScreenKind::clap,destClap,COUNT(destClap),fxClap,COUNT(fxClap),{2,modNameClap,initClapInstrument,freeClapInstrument,0,0}},
 };
 #undef COUNT
 
@@ -663,6 +723,9 @@ int instrumentFXAvailable(InstrumentType type, FXId fx) {
 }
 
 int instrumentFXAvailableForInstrument(const Instrument* instrument, FXId fx) {
+  if (instrument && instrument->type == InstrumentType::Clap &&
+      fx >= fxCLP1 && fx <= fxCLP8)
+    return fx - fxCLP1 < instrument->chip.clap.parameterCount;
   if(instrument && fx>=fxOAR&&fx<=fxLEN) { if(!trackerDirectFMAvailable(instrument->type,fx))return 0; NativeFXInfo info{}; return instrumentDirectFMInfo(instrument,fx,&info); }
   if (!instrument || !instrumentFXAvailable(instrument->type, fx)) return 0;
   if(fx>=fxOL1&&fx<=fxOL6)return fx-fxOL1<instrumentFMOperatorCount(instrument);
@@ -692,6 +755,9 @@ int instrumentFXAvailableInProject(const Project* project, uint8_t instrumentInd
 int instrumentModDestinationAvailable(const Instrument* instrument, int destination) {
   InstrumentType type = instrument ? instrument->type : InstrumentType::none;
   int generic = instrumentGenericModDestination(type, destination);
+  if (generic >= genericModFirstClapParameter)
+    return instrument && type == InstrumentType::Clap &&
+      generic - genericModFirstClapParameter < instrument->chip.clap.parameterCount;
   if (instrument && isOPL(type) && instrument->chip.opl.topology==OPLTopology::twoOperator && generic>=genericModFMOperator3 && generic<=genericModFMOperator6) return 0;
   int fx,op;
   if(nativeFMModTarget(generic,&fx,&op)) { NativeFXInfo info{};return instrument && instrumentNativeFXInfo(instrument,fx,&info,op); }
@@ -745,6 +811,14 @@ InstrumentVoicePostSettings* instrumentVoicePostSettings(Instrument* instrument)
 int instrumentMotionDestination(const Instrument* instrument, int destination, FXId* fx, int* base, int* range, InstrumentMotionValue* value) {
   if(!instrument || !instrumentModDestinationAvailable(instrument,destination))return 0;
   int generic = instrumentGenericModDestination(instrument->type, destination);
+  if (generic >= genericModFirstClapParameter) {
+    const int slot = generic - genericModFirstClapParameter;
+    *fx = (FXId)(fxCLP1 + slot);
+    *base = (int)(instrument->chip.clap.parameterValues[slot] * 255.0 + 0.5);
+    *range = 255;
+    *value = InstrumentMotionValue::raw;
+    return 1;
+  }
   if (generic == genericModInstrumentPan || generic == genericModTrackPan) {
     *fx = generic == genericModInstrumentPan ? fxPAN : fxTPN;
     *base = generic == genericModInstrumentPan ? instrument->pan : 128;
@@ -1007,6 +1081,15 @@ const char* instrumentModDestinationName(InstrumentType type, int destination) {
 }
 
 const char* instrumentModDestinationNameForInstrument(const Instrument* instrument, int destination) {
+  if (instrument && instrument->type == InstrumentType::Clap) {
+    int generic = instrumentGenericModDestination(instrument->type, destination);
+    if (generic >= genericModFirstClapParameter) {
+      int slot = generic - genericModFirstClapParameter;
+      if (slot < instrument->chip.clap.parameterCount &&
+          instrument->chip.clap.parameterNames[slot][0])
+        return instrument->chip.clap.parameterNames[slot];
+    }
+  }
   if (instrument && destination >= 3 && destination <= 8) {
     if (instrument->type == InstrumentType::DrumSynth &&
         instrument->chip.drumSynth.engine == DrumSynthEngine::clap) {

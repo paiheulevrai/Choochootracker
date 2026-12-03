@@ -267,11 +267,16 @@ enum FX : FXId {
   fxNTH, // Nth phrase/table loop condition
   fxMLG, fxMLN, // MIDI Out legato and note length
 
+  // CLAP instrument parameter slots. These address the per-instance selected
+  // parameter at the matching slot; append only to preserve saved command IDs.
+  fxCLP1, fxCLP2, fxCLP3, fxCLP4, fxCLP5, fxCLP6, fxCLP7, fxCLP8,
+
   // Total count - must be last
   fxTotalCount
 };
 
 static_assert(fxF28 - fxF11 == 15, "Contiguous insert commands");
+static_assert(fxCLP8 - fxCLP1 == CLAP_SELECTED_PARAMETER_COUNT - 1, "Contiguous CLAP commands");
 
 struct NativeFXInfo {
   int maximum;

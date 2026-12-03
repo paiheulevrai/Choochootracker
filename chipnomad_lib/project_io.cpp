@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <math.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -27,7 +28,7 @@
 
 // Shared state
 char projectFileError[41];
-int projectFileVersion = 12;  // Default to current version
+int projectFileVersion = 13;  // Default to current version
 static char chipNames[][16] = { "AY8910" };
 
 // Peek/consume implementation - single global buffer (ChipNomad is single-threaded)
@@ -42,6 +43,102 @@ static void upgradeLegacyInsert(InsertConfig& config) {
   int first = config.module == insertTransient ? 3 : config.module == insertAmp ? 5 : 8;
   for (int i = first; i < insertDescriptor(config.module).count; ++i)
     config.values[i] = insertDescriptor(config.module).parameters[i].initial;
+}
+
+static int saveClapInsert(FILE* file, unsigned scope, unsigned index, unsigned slot,
+                          const ClapPluginConfig& config) {
+  const char* terminator = (const char*)memchr(config.pluginId, 0, sizeof(config.pluginId));
+  if (!terminator || config.parameterCount > CLAP_SELECTED_PARAMETER_COUNT ||
+      config.stateSize > CLAP_STATE_CAPACITY) {
+    snprintf(projectFileError, 40, "Invalid CLAP insert data");
+    return 1;
+  }
+  const unsigned idLength = (unsigned)(terminator - config.pluginId);
+  fprintf(file, "- CLAP insert: %u,%u,%u,%u,%u,%u\n",
+          scope, index, slot, idLength, config.parameterCount, config.stateSize);
+  if (idLength && saveBinaryData(file, (const uint8_t*)config.pluginId, (uint16_t)idLength)) return 1;
+  for (unsigned i = 0; i < config.parameterCount; ++i) {
+    if (config.parameterIds[i] == UINT32_MAX || !isfinite(config.parameterValues[i]) ||
+        config.parameterValues[i] < 0 || config.parameterValues[i] > 1 ||
+        !memchr(config.parameterNames[i], 0, sizeof(config.parameterNames[i]))) {
+      snprintf(projectFileError, 40, "Invalid CLAP insert parameter");
+      return 1;
+    }
+    for (const unsigned char* p = (const unsigned char*)config.parameterNames[i]; *p; ++p)
+      if (*p < 32 || *p == 127) {
+        snprintf(projectFileError, 40, "Invalid CLAP insert parameter name");
+        return 1;
+      }
+    for (unsigned previous = 0; previous < i; ++previous)
+      if (config.parameterIds[previous] == config.parameterIds[i]) return 1;
+    fprintf(file, "- CLAP insert parameter: %u,%.17g,%s\n",
+            config.parameterIds[i], config.parameterValues[i], config.parameterNames[i]);
+  }
+  if (!config.stateSize) return 0;
+  std::vector<uint8_t> state(config.stateSize);
+  if (!clapStateCopy(config.stateHandle, state.data(), config.stateSize)) {
+    snprintf(projectFileError, 40, "Invalid CLAP insert state");
+    return 1;
+  }
+  return saveBinaryData(file, state.data(), config.stateSize);
+}
+
+static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLength,
+                        uint16_t capacity) {
+  char* line = peekLine(file);
+  unsigned length;
+  char extra;
+  if (!line || sscanf(line, "- Length: %x %c", &length, &extra) != 1 ||
+      length != expectedLength || length > capacity) return 1;
+  consumeLine(file);
+  line = peekLine(file);
+  if (!line || strncmp(line, "- Data:", 7) != 0) return 1;
+  consumeLine(file);
+  uint8_t* data = NULL;
+  uint16_t dataLength = expectedLength;
+  if (loadBinaryData(file, &data, &dataLength, capacity)) return 1;
+  memcpy(destination, data, expectedLength);
+  free(data);
+  return 0;
+}
+
+static int loadClapInsert(FILE* file, InsertConfig& config, unsigned idLength,
+                          unsigned parameterCount, unsigned stateSize) {
+  if (idLength >= sizeof(config.clap.pluginId) ||
+      parameterCount > CLAP_SELECTED_PARAMETER_COUNT || stateSize > CLAP_STATE_CAPACITY)
+    return 1;
+  if (idLength) {
+    uint8_t id[sizeof(config.clap.pluginId)] = {};
+    if (loadClapBlob(file, id, (uint16_t)idLength, sizeof(id)) ||
+        memchr(id, 0, idLength) != NULL) return 1;
+    memcpy(config.clap.pluginId, id, idLength);
+    config.clap.pluginId[idLength] = 0;
+  }
+  config.clap.parameterCount = (uint8_t)parameterCount;
+  for (unsigned i = 0; i < parameterCount; ++i) {
+    uint32_t id;
+    double value;
+    char name[sizeof(config.clap.parameterNames[i])] = {};
+    char* line = peekLine(file);
+    int fields = line ? sscanf(line, "- CLAP insert parameter: %u,%lf,%31[^\n]",
+                               &id, &value, name) : 0;
+    if (fields < 2 || id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) return 1;
+    for (unsigned previous = 0; previous < i; ++previous)
+      if (config.clap.parameterIds[previous] == id) return 1;
+    config.clap.parameterIds[i] = id;
+    snprintf(config.clap.parameterNames[i], sizeof(config.clap.parameterNames[i]), "%s", name);
+    config.clap.parameterValues[i] = value;
+    consumeLine(file);
+  }
+  config.clap.stateSize = (uint16_t)stateSize;
+  if (!stateSize) return clapStateStore(NULL, 0, &config.clap.stateHandle) ? 0 : 1;
+  std::vector<uint8_t> state(stateSize);
+  if (loadClapBlob(file, state.data(), config.clap.stateSize, CLAP_STATE_CAPACITY)) return 1;
+  if (!clapStateStore(state.data(), config.clap.stateSize, &config.clap.stateHandle)) {
+    snprintf(projectFileError, 40, "CLAP state pool is full");
+    return 1;
+  }
+  return 0;
 }
 
 void resetPeekConsume(void) {
@@ -195,8 +292,12 @@ int loadBinaryData(FILE* file, uint8_t** outData, uint16_t* outLen, uint16_t max
         if (v[j] >= 0) validChars++;
       }
 
-      // Decode to 3 bytes if we have valid characters
-      if (validChars >= 2) {
+      if (validChars != 4) {
+        free(buffer);
+        snprintf(projectFileError, 40, "Invalid binary data");
+        return 1;
+      }
+      if (validChars == 4) {
         uint32_t triple = ((uint32_t)v[0] << 18) | ((uint32_t)v[1] << 12) |
                          ((uint32_t)v[2] << 6) | (uint32_t)v[3];
 
@@ -216,6 +317,11 @@ int loadBinaryData(FILE* file, uint8_t** outData, uint16_t* outLen, uint16_t max
     consumeLine(file);
   }
 
+  if (bufferPos != *outLen) {
+    free(buffer);
+    snprintf(projectFileError, 40, "Truncated binary data");
+    return 1;
+  }
   *outData = buffer;
   return 0;
 }
@@ -912,7 +1018,9 @@ static int projectLoadInternal(FILE* file, Project* project) {
 
   // Detect version
   if (strlen(version) > 0) {
-    if (strncmp(version, " 12.0", 5) == 0) {
+    if (strncmp(version, " 13.0", 5) == 0) {
+      projectFileVersion = 13;
+    } else if (strncmp(version, " 12.0", 5) == 0) {
       projectFileVersion = 12;
     } else if (strncmp(version, " 11.0", 5) == 0) {
       projectFileVersion = 11;
@@ -1037,6 +1145,25 @@ static int projectLoadInternal(FILE* file, Project* project) {
       if (header[0] == 1) upgradeLegacyInsert(c);
       consumeLine(file);
     }
+    line = peekLine(file);
+  }
+  while (line && strncmp(line, "- CLAP insert: ", 14) == 0) {
+    unsigned fields[6];
+    char extra;
+    if (sscanf(line + 14, "%u,%u,%u,%u,%u,%u %c",
+               &fields[0], &fields[1], &fields[2], &fields[3], &fields[4], &fields[5], &extra) != 6 ||
+        fields[0] > 1 || fields[2] > 1) return 1;
+    InsertConfig* config = NULL;
+    if (fields[0] == 0) {
+      if (fields[1] >= PROJECT_MAX_TRACKS) return 1;
+      config = &p.trackInserts[fields[1]][fields[2]];
+    } else {
+      if (fields[1] != 0) return 1;
+      config = &p.masterInserts[fields[2]];
+    }
+    if (config->module != insertClap) return 1;
+    consumeLine(file);
+    if (loadClapInsert(file, *config, fields[3], fields[4], fields[5])) return 1;
     line = peekLine(file);
   }
   if (line == NULL || strncmp(line, "- Track volumes: ", 17) != 0) return 1;
@@ -1831,7 +1958,7 @@ static int projectSaveInstruments(FILE* file, Project* project) {
   fprintf(file, "\n## Instruments\n");
   for (int c = 0; c < PROJECT_MAX_INSTRUMENTS; c++) {
     if (!instrumentIsEmpty(project, c)) {
-      instrumentSaveData(file, c, &project->instruments[c]);
+      if (instrumentSaveData(file, c, &project->instruments[c])) return 1;
     }
   }
   return 0;
@@ -1875,7 +2002,7 @@ static int projectSaveAYWavetables(FILE* file, Project* project) {
 
 static int projectSaveInternal(FILE* file, Project* project) {
   // Format 11 marks table volumes as 00-7F. Older files use 00-0F.
-  fprintf(file, "# ChooChooTracker Module 12.0\n\n");
+  fprintf(file, "# ChooChooTracker Module 13.0\n\n");
 
   fprintf(file, "- Title: %s\n", project->title);
   fprintf(file, "- Author: %s\n", project->author);
@@ -1904,6 +2031,14 @@ static int projectSaveInternal(FILE* file, Project* project) {
     fprintf(file, "- Master insert: %d,%u,%u", slot, c.module, c.bypass);
     for (int i = 0; i < 8; ++i) fprintf(file, ",%u", c.values[i]);
     fprintf(file, "\n");
+  }
+  for (int t = 0; t < PROJECT_MAX_TRACKS; ++t) for (int slot = 0; slot < 2; ++slot) {
+    const auto& c = project->trackInserts[t][slot];
+    if (c.module == insertClap && saveClapInsert(file, 0, t, slot, c.clap)) return 1;
+  }
+  for (int slot = 0; slot < 2; ++slot) {
+    const auto& c = project->masterInserts[slot];
+    if (c.module == insertClap && saveClapInsert(file, 1, 0, slot, c.clap)) return 1;
   }
   fprintf(file, "- Track volumes: %hhu,%hhu,%hhu,%hhu,%hhu,%hhu,%hhu,%hhu\n",
     project->trackVolume[0], project->trackVolume[1], project->trackVolume[2], project->trackVolume[3],
@@ -1977,7 +2112,7 @@ static int projectSaveInternal(FILE* file, Project* project) {
   projectSavePatterns(file, project);
   projectSaveGrooves(file, project);
   projectSavePhrases(file, project);
-  projectSaveInstruments(file, project);
+  if (projectSaveInstruments(file, project)) return 1;
   projectSaveTables(file, project);
   projectSaveAYWavetables(file, project);
   projectSaveEQBanks(file, project);
@@ -2138,8 +2273,12 @@ int instrumentSave(Project* project, const char* path, int instrumentIdx) {
     return 1;
   }
 
-  fprintf(file, "# ChipNomad Instrument 11.0\n\n");
-  instrumentSaveData(file, 0, &project->instruments[instrumentIdx]);
+  fprintf(file, "# ChipNomad Instrument 12.0\n\n");
+  if (instrumentSaveData(file, 0, &project->instruments[instrumentIdx])) {
+    fclose(file);
+    snprintf(projectFileError, 40, "Can't save instrument data");
+    return 1;
+  }
   saveTable(file, 0, &project->tables[instrumentIdx]);
   // The EQ travels with the instrument, after the table where older
   // versions stop reading. Loading puts it in a bank of the project.
@@ -2163,7 +2302,9 @@ static int instrumentLoadInternal(FILE* file, Project* project, int instrumentId
 
   // Detect version
   if (strlen(line) > 22) {
-    if (strncmp(line + 22, " 11.0", 5) == 0) {
+    if (strncmp(line + 22, " 12.0", 5) == 0) {
+      projectFileVersion = 13;
+    } else if (strncmp(line + 22, " 11.0", 5) == 0) {
       projectFileVersion = 12;
     } else if (strncmp(line + 22, " 10.0", 5) == 0) {
       projectFileVersion = 11;
@@ -2239,7 +2380,7 @@ static int instrumentLoadStream(Project* project, FILE* file, int instrumentIdx)
   if (!file) return 1;
   int result;
   const char* header = peekLine(file);
-  if (header && (strncmp(header, "# ChipNomad Instrument 6.0", 25) == 0 || strncmp(header, "# ChipNomad Instrument 7.0", 25) == 0 || strncmp(header, "# ChipNomad Instrument 8.0",25)==0 || strncmp(header,"# ChipNomad Instrument 9.0",25)==0 || strncmp(header,"# ChipNomad Instrument 10.0",27)==0 || strncmp(header,"# ChipNomad Instrument 11.0",27)==0)) {
+  if (header && (strncmp(header, "# ChipNomad Instrument 6.0", 25) == 0 || strncmp(header, "# ChipNomad Instrument 7.0", 25) == 0 || strncmp(header, "# ChipNomad Instrument 8.0", 25) == 0 || strncmp(header, "# ChipNomad Instrument 9.0",25)==0 || strncmp(header,"# ChipNomad Instrument 10.0",27)==0 || strncmp(header,"# ChipNomad Instrument 11.0",27)==0 || strncmp(header,"# ChipNomad Instrument 12.0",27)==0)) {
     auto temporary = std::make_unique<Project>();
     projectInit(temporary.get());
     result = instrumentLoadInternal(file, temporary.get(), instrumentIdx);

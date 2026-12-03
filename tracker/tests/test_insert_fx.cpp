@@ -367,7 +367,7 @@ TEST_SUITE("track inserts") {
     CHECK(fxF28 < 255);
     CHECK(genericModFirstInsert == 29);
     const int counts[] = {0, 8, 4, 2, 6, 6, 5, 4, 5, 4, 4, 4, 8, 6, 8, 8, 6, 8,
-                         6, 5, 5, 8, 8, 6, 7, 8};
+                         6, 5, 5, 8, 8, 6, 7, 8, 8};
     static_assert(sizeof(counts) / sizeof(counts[0]) == insertModuleCount, "Test covers every module");
     for (int m = 0; m < insertModuleCount; ++m) {
       CHECK(insertDescriptor(m).count == counts[m]);
@@ -2553,7 +2553,7 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
       insertChorus, insertPhaser, insertFlanger, insertTranceGate,
       insertRotary, insertDoubler, insertStereoWidth, insertCloudsReverb,
       insertBeadsReverb, insertPingPongDelay, insertTapeEcho, insertDiffusingEchoverb,
-      insertBeads, insertFormant,
+      insertBeads, insertFormant, insertClap,
   };
   for (int i = 1; i < (int)(sizeof(popupOrder) / sizeof(popupOrder[0])); ++i) {
     screenInsertFX.onInput(1, keyEdit | keyRight, 0);
@@ -2562,7 +2562,7 @@ TEST_CASE("insert tips return after real key release and categorized chooser sel
   screenInsertFX.onInput(1, keyEdit | keyRight, 0);
   CHECK(insert.module == insertOff);
   screenInsertFX.onInput(1, keyEdit | keyLeft, 0);
-  CHECK(insert.module == insertFormant);
+  CHECK(insert.module == insertClap);
   insertSelect(&insert, insertDistortion);
   screenInsertFX.onInput(1, keyEdit, 1);
   screenInsertFX.onInput(0, 0, 1);
