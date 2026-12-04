@@ -256,6 +256,9 @@ int64_t CLAP_ABI write_state(const clap_ostream_t *stream, const void *buffer, u
 } // namespace
 
 std::vector<Descriptor> scan() {
+#ifdef PS4_BUILD
+    return {};
+#else
     std::vector<Descriptor> result;
     std::set<fs::path> visited;
     for (const auto &root : search_paths()) {
@@ -275,11 +278,14 @@ std::vector<Descriptor> scan() {
         }
     }
     return result;
+#endif
 }
 
 const char *installation_hint() {
 #ifdef __EMSCRIPTEN__
     return "Native CLAP plugins require the desktop application";
+#elif defined(PS4_BUILD)
+    return "Native CLAP plugins are not supported on PS4";
 #elif defined(_WIN32)
     return "Drop CLAP files in %LOCALAPPDATA%\\Programs\\Common\\CLAP";
 #elif defined(__APPLE__)
@@ -355,6 +361,9 @@ std::unique_ptr<Plugin> Plugin::open(const std::string &path, const std::string 
         if (error) *error = message;
         return {};
     };
+#ifdef PS4_BUILD
+    return fail("Native CLAP plugins are not supported on PS4");
+#else
     auto impl = std::make_unique<Impl>();
     impl->library = load_library(fs::u8path(path));
     if (!impl->library) return fail("Unable to load CLAP library or factory");
@@ -371,6 +380,7 @@ std::unique_ptr<Plugin> Plugin::open(const std::string &path, const std::string 
         return fail("Invalid CLAP plugin");
     if (!p->init(p)) return fail("CLAP plugin initialization failed");
     return std::unique_ptr<Plugin>(new Plugin(std::move(impl)));
+#endif
 }
 
 int adjacent_parameter_index(const std::vector<Parameter>& parameters, uint32_t current,

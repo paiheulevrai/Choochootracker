@@ -25,9 +25,9 @@ RepoType: git
 Repo: https://github.com/paiheulevrai/Choochootracker.git
 
 Builds:
-  - versionName: 1.0.26-alpha
-    versionCode: 26
-    commit: v1.0.26-alpha
+  - versionName: 1.0.27-beta
+    versionCode: 27
+    commit: v1.0.27-beta
     subdir: tracker/platforms/android
     submodules: true
     srclibs:
@@ -58,5 +58,5 @@ Builds:
 
 AutoUpdateMode: None
 UpdateCheckMode: None
-CurrentVersion: 1.0.26-alpha
-CurrentVersionCode: 26
+CurrentVersion: 1.0.27-beta
+CurrentVersionCode: 27

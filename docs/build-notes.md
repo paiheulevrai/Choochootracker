@@ -73,6 +73,8 @@ make -j4 -f Makefile.ps4 ps4-pkg
 
 The result is `releases/ChooChooTracker-<date>-<version>-PS4.pkg` (about 84 MB,
 installed with GoldHEN). `make -f Makefile.ps4 ps4` builds `eboot.bin` only.
+The manually dispatched PS4 homebrew workflow uses the official OpenOrbis
+v0.5.4 LLVM 18 release and uploads `choochootracker-ps4`.
 
 Like the web build, this target only needs SDL2: no RtMidi, ALSA or Ableton
 Link (the Link stub backend is selected automatically). All PS4 specific code
@@ -118,6 +120,9 @@ make -j2 -f Makefile.haiku haiku        # build/haiku/choochootracker
 make -j2 -f Makefile.haiku haiku-hpkg   # ../releases/choochootracker-<version>-1-x86_64.hpkg
 ```
 
+The manually dispatched Haiku and RenkuOS workflow builds in an x86_64 Haiku
+r1beta6 VM and uploads `choochootracker-haiku`. It does not test RenkuOS itself.
+
 - `HAIKU_BUILD` is a desktop build (`DESKTOP_BUILD`) without MIDI and Ableton
   Link: RtMidi and Link have no Haiku backend, so `midi_io.cpp` and
   `link_backend_stub.cpp` select their no-op versions and the makefile leaves
@@ -131,6 +136,12 @@ make -j2 -f Makefile.haiku haiku-hpkg   # ../releases/choochootracker-<version>-
   must be exactly `name-version-revision-arch.hpkg`.
 - Without Haiku, `CPATH=<dir with a stub FindDirectory.h> make -f Makefile.haiku haiku`
   type-checks and links the sources on Linux.
+
+For draft release assembly, `release-assets.yml` takes the existing platform
+run IDs plus `extra_runs`, a comma-separated triple of SNDStation, PS4 and
+Haiku run IDs, in that order (for example `123,456,789`). This keeps the
+dispatch at GitHub's ten-input limit. Select successful builds of the same
+commit selected for assembly; the assembler checks their run status and SHA.
 
 ## Windows
 

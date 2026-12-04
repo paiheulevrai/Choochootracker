@@ -1,5 +1,28 @@
 # ChooChooTracker changelog
 
+## v1.0.27-beta (draft)
+
+Changes since v1.0.26-alpha.
+
+- Add native CLAP instruments and insert effects, with selectable parameters,
+  module-based browsing, supported FX/modulation destinations and native presets.
+  Preserve selected controls and plugin state in projects and instrument presets.
+- Add Fatclipper (formerly Finisher), Transient and Amp inserts. Expand their
+  controls and cabinet voicings, group the insert picker by purpose, and extend
+  distortion/saturation drive ranges to 24 dB.
+- Add experimental PS4 homebrew and Haiku / RenkuOS ports.
+- Add MIDI default note length and `MLG`/`MLN` legato/note-length commands.
+  Remember the last phrase when entering a Classic chain and simplify the
+  Android HUD by removing its build timestamp.
+- Align application, Android, F-Droid and NextUI Pak versions at 1.0.27-beta;
+  increment Android version code to 27.
+
+First beta: back up projects before upgrading. Existing Finisher, Transient and
+Amp settings can sound different; newer projects may not open in older versions.
+CLAP plugins must match the host OS/CPU and are not bundled. PS4, Haiku / RenkuOS
+and SNDStation remain experimental; an SNDStation startup/boot failure was
+reported during local validation and still needs investigation.
+
 ## v1.0.26-alpha (draft)
 
 Changes since v1.0.25-alpha.

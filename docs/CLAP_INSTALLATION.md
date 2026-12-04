@@ -28,7 +28,7 @@ Pour un autre dossier, definir **CLAP_PATH** avant de lancer CCT. Plusieurs
 chemins se separent par `;` sous Windows et par `:` sous Linux/macOS. Ces chemins
 s'ajoutent aux dossiers ci-dessus. CCT parcourt aussi leurs sous-dossiers.
 
-La version Web ne peut pas charger de plugins CLAP natifs.
+Les versions Web et PS4 ne peuvent pas charger de plugins CLAP natifs.
 
 ## Consoles Linux ARM64 : NextUI, PortMaster, SNDStation
 

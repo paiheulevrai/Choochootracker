@@ -1,0 +1,37 @@
+name: Haiku and RenkuOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  haiku:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build and validate Haiku package
+        uses: vmactions/haiku-vm@v1
+        with:
+          release: r1beta6
+          arch: x86_64
+          prepare: |
+            pkgman install -y libsdl2_devel make
+          run: |
+            set -eu
+            cd tracker
+            make -j2 -f Makefile.haiku haiku-hpkg
+            set -- ../releases/choochootracker-*-1-x86_64.hpkg
+            test "$#" -eq 1 && test -s "$1"
+            package info "$1"
+            package list -p "$1" > build/haiku/package-files.txt
+            grep -Fx 'apps/ChooChooTracker' build/haiku/package-files.txt
+            grep -Fx 'data/ChooChooTracker/common/instruments/FACTORY/catalog.tsv' build/haiku/package-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: choochootracker-haiku
+          path: releases/choochootracker-*-1-x86_64.hpkg
+          if-no-files-found: error

@@ -1,0 +1,45 @@
+name: PS4 homebrew
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ps4:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Install OpenOrbis toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          mkdir -p "$RUNNER_TEMP/openorbis" "$RUNNER_TEMP/dotnet"
+          curl --fail --location --retry 3 \
+            https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz \
+            -o "$RUNNER_TEMP/openorbis.tar.gz"
+          echo '3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526  '"$RUNNER_TEMP/openorbis.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/openorbis.tar.gz" --strip-components=2 -C "$RUNNER_TEMP/openorbis"
+          echo "OO_PS4_TOOLCHAIN=$RUNNER_TEMP/openorbis" >> "$GITHUB_ENV"
+          echo "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$RUNNER_TEMP/dotnet" >> "$GITHUB_ENV"
+      - name: Build and validate package
+        run: |
+          set -euo pipefail
+          cd tracker
+          make -j4 -f Makefile.ps4 ps4-pkg CXX=clang++-18 LD=ld.lld-18
+          pkg=(../releases/ChooChooTracker-*-PS4.pkg)
+          test "${#pkg[@]}" -eq 1 && test -s "${pkg[0]}"
+          "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate "${pkg[0]}"
+          test -s build/ps4/pkg/eboot.bin
+          test -s build/ps4/pkg/sce_module/libc.prx
+          test -s build/ps4/pkg/sce_module/libSceFios2.prx
+          test -s build/ps4/pkg/assets/common/instruments/FACTORY/catalog.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: choochootracker-ps4
+          path: releases/ChooChooTracker-*-PS4.pkg
+          if-no-files-found: error

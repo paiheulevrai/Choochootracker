@@ -31,7 +31,8 @@ on:
       miyoo_run:
         required: true
         type: string
-      sndstation_run:
+      extra_runs:
+        description: Comma-separated SNDStation, PS4 and Haiku run IDs (in that order)
         required: true
         type: string
 
@@ -47,36 +48,64 @@ jobs:
       - name: Download validated platform artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          WINDOWS_RUN: ${{ inputs.windows_run }}
+          ANDROID_RUN: ${{ inputs.android_run }}
+          WEB_RUN: ${{ inputs.web_run }}
+          APPIMAGE_RUN: ${{ inputs.appimage_run }}
+          RASPBERRY_RUN: ${{ inputs.raspberry_run }}
+          PORTMASTER_RUN: ${{ inputs.portmaster_run }}
+          MACOS_RUN: ${{ inputs.macos_run }}
+          MIYOO_RUN: ${{ inputs.miyoo_run }}
+          EXTRA_RUNS: ${{ inputs.extra_runs }}
         run: |
-          set -eu
+          set -euo pipefail
+          [[ "$EXTRA_RUNS" =~ ^([0-9]+),([0-9]+),([0-9]+)$ ]]
+          sndstation_run="${BASH_REMATCH[1]}"
+          ps4_run="${BASH_REMATCH[2]}"
+          haiku_run="${BASH_REMATCH[3]}"
+          for id in "$WINDOWS_RUN" "$ANDROID_RUN" "$WEB_RUN" "$APPIMAGE_RUN" \
+              "$RASPBERRY_RUN" "$PORTMASTER_RUN" "$MACOS_RUN" "$MIYOO_RUN" \
+              "$sndstation_run" "$ps4_run" "$haiku_run"; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            sha="$(gh run view "$id" --repo "$GITHUB_REPOSITORY" \
+              --json headSha,status,conclusion \
+              --jq 'select(.status == "completed" and .conclusion == "success") | .headSha')"
+            test "$sha" = "$GITHUB_SHA"
+          done
           root="$RUNNER_TEMP/release-assets"
           mkdir -p "$root"/{input,output}
-          gh run download "${{ inputs.windows_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$WINDOWS_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-windows --dir "$root/input/windows"
-          gh run download "${{ inputs.android_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$ANDROID_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-android --dir "$root/input/android"
-          gh run download "${{ inputs.web_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$WEB_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-web --dir "$root/input/web"
-          gh run download "${{ inputs.appimage_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$APPIMAGE_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-appimage --dir "$root/input/appimage"
-          gh run download "${{ inputs.raspberry_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$RASPBERRY_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-raspberry-pi --dir "$root/input/raspberry"
-          gh run download "${{ inputs.portmaster_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$PORTMASTER_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-portmaster --dir "$root/input/portmaster"
-          gh run download "${{ inputs.portmaster_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$PORTMASTER_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-nextui --dir "$root/input/nextui"
-          gh run download "${{ inputs.macos_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$MACOS_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-macos --dir "$root/input/macos"
-          gh run download "${{ inputs.miyoo_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$MIYOO_RUN" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-miyooports --dir "$root/input/miyoo"
-          gh run download "${{ inputs.sndstation_run }}" --repo "$GITHUB_REPOSITORY" \
+          gh run download "$sndstation_run" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-sndstation --dir "$root/input/sndstation"
+          gh run download "$ps4_run" --repo "$GITHUB_REPOSITORY" \
+            --name choochootracker-ps4 --dir "$root/input/ps4"
+          gh run download "$haiku_run" --repo "$GITHUB_REPOSITORY" \
+            --name choochootracker-haiku --dir "$root/input/haiku"
           echo "RELEASE_ASSETS=$root" >> "$GITHUB_ENV"
 
       - name: Rename and validate release packages
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -eu
-          tag="${{ inputs.release_tag }}"
+          tag="$RELEASE_TAG"
           [[ "$tag" =~ ^v[0-9][A-Za-z0-9._-]*$ ]]
           in="$RELEASE_ASSETS/input"
           out="$RELEASE_ASSETS/output"
@@ -96,6 +125,8 @@ jobs:
           cp "$in/miyoo/"*.zip "$out/"
           cp "$in/macos/"*-macOS-universal.zip "$out/"
           cp "$in/sndstation/"*.deb "$out/ChooChooTracker-${tag}-SNDStation-experimental.deb"
+          cp "$in/ps4/"*-PS4.pkg "$out/ChooChooTracker-${tag}-PS4.pkg"
+          cp "$in/haiku/choochootracker-${version//-/\~}-1-x86_64.hpkg" "$out/"
           (cd "$in/web" && zip -qr "$out/ChooChooTracker-${tag}-Web.zip" .)
 
           for archive in "$out/"*.zip "$out/"*.apk "$out/"*.aab; do
@@ -112,14 +143,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -eu
           out="$RELEASE_ASSETS/output"
           (cd "$out" && sha256sum * | sort -k2 > SHA256SUMS.txt)
-          gh release view "${{ inputs.release_tag }}" --json isDraft --jq 'select(.isDraft)'
-          gh release upload "${{ inputs.release_tag }}" "$out/"* --clobber
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$RELEASE_TAG" "$out/"* --clobber
           mkdir -p "$RUNNER_TEMP/verify"
-          gh release download "${{ inputs.release_tag }}" --pattern SHA256SUMS.txt \
+          gh release download "$RELEASE_TAG" --pattern SHA256SUMS.txt \
             --dir "$RUNNER_TEMP/verify"
           cmp "$out/SHA256SUMS.txt" "$RUNNER_TEMP/verify/SHA256SUMS.txt"
           (cd "$out" && sha256sum --check SHA256SUMS.txt)
