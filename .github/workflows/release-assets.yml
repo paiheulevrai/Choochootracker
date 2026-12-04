@@ -57,21 +57,39 @@ jobs:
           MACOS_RUN: ${{ inputs.macos_run }}
           MIYOO_RUN: ${{ inputs.miyoo_run }}
           EXTRA_RUNS: ${{ inputs.extra_runs }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9][A-Za-z0-9._-]*$ ]]
+          target="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,targetCommitish --jq 'select(.isDraft == true) | .targetCommitish')"
+          test -n "$target"
+          encoded_target="$(jq -nr --arg target "$target" '$target | @uri')"
+          expected_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$encoded_target" --jq .sha)"
+          [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "EXPECTED_BUILD_SHA=$expected_sha" >> "$GITHUB_ENV"
           [[ "$EXTRA_RUNS" =~ ^([0-9]+),([0-9]+),([0-9]+)$ ]]
           sndstation_run="${BASH_REMATCH[1]}"
           ps4_run="${BASH_REMATCH[2]}"
           haiku_run="${BASH_REMATCH[3]}"
-          for id in "$WINDOWS_RUN" "$ANDROID_RUN" "$WEB_RUN" "$APPIMAGE_RUN" \
-              "$RASPBERRY_RUN" "$PORTMASTER_RUN" "$MACOS_RUN" "$MIYOO_RUN" \
-              "$sndstation_run" "$ps4_run" "$haiku_run"; do
+          check_run() {
+            local id="$1" workflow="$2"
             [[ "$id" =~ ^[0-9]+$ ]]
-            sha="$(gh run view "$id" --repo "$GITHUB_REPOSITORY" \
-              --json headSha,status,conclusion \
-              --jq 'select(.status == "completed" and .conclusion == "success") | .headSha')"
-            test "$sha" = "$GITHUB_SHA"
-          done
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | \
+              jq -e --arg sha "$expected_sha" --arg path ".github/workflows/$workflow" \
+                '.status == "completed" and .conclusion == "success" and .head_sha == $sha and .path == $path' > /dev/null
+          }
+          check_run "$WINDOWS_RUN" windows.yml
+          check_run "$ANDROID_RUN" android.yml
+          check_run "$WEB_RUN" web.yml
+          check_run "$APPIMAGE_RUN" appimage.yml
+          check_run "$RASPBERRY_RUN" raspberry-pi.yml
+          check_run "$PORTMASTER_RUN" portmaster.yml
+          check_run "$MACOS_RUN" macos.yml
+          check_run "$MIYOO_RUN" miyoo.yml
+          check_run "$sndstation_run" sndstation.yml
+          check_run "$ps4_run" ps4.yml
+          check_run "$haiku_run" haiku.yml
           root="$RUNNER_TEMP/release-assets"
           mkdir -p "$root"/{input,output}
           gh run download "$WINDOWS_RUN" --repo "$GITHUB_REPOSITORY" \
@@ -135,6 +153,8 @@ jobs:
           tar -tzf "$out/"*-RaspberryPi-*.tar.gz > /dev/null
           test -n "$(find "$out" -maxdepth 1 -name '*.AppImage' -size +1M -print -quit)"
           python3 -m json.tool "$in/macos/"*-macOS-build-info.json > /dev/null
+          jq -e --arg sha "$EXPECTED_BUILD_SHA" '.source_sha == $sha' \
+            "$in/macos/"*-macOS-build-info.json > /dev/null
           (cd "$in/macos" && sha256sum --check *-macOS-SHA256SUMS.txt)
           dpkg-deb --info "$out/ChooChooTracker-${tag}-SNDStation-experimental.deb" \
             > /dev/null
@@ -148,7 +168,11 @@ jobs:
           set -eu
           out="$RELEASE_ASSETS/output"
           (cd "$out" && sha256sum * | sort -k2 > SHA256SUMS.txt)
-          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          target="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,targetCommitish --jq 'select(.isDraft == true) | .targetCommitish')"
+          test -n "$target"
+          encoded_target="$(jq -nr --arg target "$target" '$target | @uri')"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$encoded_target" --jq .sha)" = "$EXPECTED_BUILD_SHA"
           gh release upload "$RELEASE_TAG" "$out/"* --clobber
           mkdir -p "$RUNNER_TEMP/verify"
           gh release download "$RELEASE_TAG" --pattern SHA256SUMS.txt \

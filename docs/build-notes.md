@@ -140,8 +140,8 @@ r1beta6 VM and uploads `choochootracker-haiku`. It does not test RenkuOS itself.
 For draft release assembly, `release-assets.yml` takes the existing platform
 run IDs plus `extra_runs`, a comma-separated triple of SNDStation, PS4 and
 Haiku run IDs, in that order (for example `123,456,789`). This keeps the
-dispatch at GitHub's ten-input limit. Select successful builds of the same
-commit selected for assembly; the assembler checks their run status and SHA.
+dispatch at GitHub's ten-input limit. Select successful builds of the draft
+release's resolved target commit; the assembler checks their run status and SHA.
 
 ## Windows
 
