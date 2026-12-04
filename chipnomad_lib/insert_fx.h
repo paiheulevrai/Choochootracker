@@ -79,6 +79,7 @@ uint32_t tranceGatePatternMask(uint8_t pattern, const uint8_t (*wavetables)[32],
 bool tranceGatePatternOpen(uint8_t pattern, uint8_t length, uint32_t step,
                            const uint8_t (*wavetables)[32] = nullptr);
 float tranceGateTicksPerStep(uint8_t rate);
+using InsertClapProcessor = bool (*)(void*, int, float*, float*, int, const uint8_t[8]);
 class InsertChain {
  public:
   explicit InsertChain(float sampleRate);
@@ -97,7 +98,8 @@ class InsertChain {
   bool active() const;
   bool tailActive() const;
   void process(float* interleaved, int frames, const uint8_t effective[2][8],
-               const float* sidechain[2] = nullptr, const uint8_t (*wavetables)[32] = nullptr);
+               const float* sidechain[2] = nullptr, const uint8_t (*wavetables)[32] = nullptr,
+               InsertClapProcessor clapProcessor = nullptr, void* clapContext = nullptr);
 
  private:
   struct Impl;

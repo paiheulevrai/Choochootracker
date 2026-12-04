@@ -1,5 +1,6 @@
 #include "audio_monitor.h"
 #include "chipnomad_lib.h"
+#include "clap_host.h"
 #include <type_traits>
 #include "soundbank_fx.h"
 #include "chipnomad_lib_live_stick.h"
@@ -41,12 +42,16 @@
 #include <algorithm>
 #include <initializer_list>
 #include <atomic>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <new>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <thread>
+#include <vector>
 
 #ifndef CCT_FLFO_MAX_CONTROL_FRAMES
 #define CCT_FLFO_MAX_CONTROL_FRAMES 8
@@ -86,6 +91,35 @@ static int instrumentFXCutoff(uint8_t value);
 static int slewEngineFX(PlaybackTrackState*, FX, int);
 static void updateInsertValues(ChipNomadState*);
 static int effectivePan(ChipNomadState*, int, bool);
+
+struct ClapRuntime {
+  static constexpr uint32_t eventCapacity = 128;
+  struct ParameterRange { uint32_t id; double minimum, maximum; };
+  std::unique_ptr<chipnomad::clap_host::Plugin> plugin;
+  std::string pluginId, path;
+  uint32_t stateHandle = 0;
+  uint32_t stateSize = 0;
+  double sampleRate = 0;
+  uint32_t maxFrames = 0;
+  bool instrument = false;
+  std::vector<ParameterRange> parameterRanges;
+  std::vector<float> inputLeft, inputRight, outputLeft, outputRight;
+  std::array<chipnomad::clap_host::Event, eventCapacity> pendingEvents{};
+  uint32_t pendingCount = 0;
+  uint8_t activeNotes[128]{};
+  std::atomic<bool> processing{false};
+  std::atomic<bool> failed{false};
+  std::atomic<bool> reported{false};
+
+  bool queueEvent(const chipnomad::clap_host::Event& event) {
+    if (pendingCount >= pendingEvents.size()) {
+      failed.store(true, std::memory_order_relaxed);
+      return false;
+    }
+    pendingEvents[pendingCount++] = event;
+    return true;
+  }
+};
 
 class AudioCommandQueue {
   using VocoderPool = TrackAudioVocoderPool<VOICE_OWNER_COUNT * 4>;
@@ -153,8 +187,8 @@ class AudioCommandQueue {
 
   int takeStopRequest() { return stopRequested_.exchange(0, std::memory_order_acq_rel); }
 
-  int pushProject(const Project& project) {
-    return publishProject(project);
+  int pushProject(const Project& project, int sampleRate, uint32_t maxFrames) {
+    return publishProject(project, sampleRate, maxFrames);
   }
 
   int pushScale(uint8_t root, ScalePreset preset) {
@@ -177,6 +211,7 @@ class AudioCommandQueue {
     if (slot < 0) return;
     projectSlots_[slot].state.store(kReading, std::memory_order_relaxed);
     auto& snapshot = projectSlots_[slot].value;
+    applyClapRuntimes(snapshot);
     attachBeads(state, snapshot);
     attachSpatial(state, snapshot);
     attachVocoders(state, snapshot.vocoders);
@@ -208,6 +243,8 @@ class AudioCommandQueue {
     for (auto& handle : snapshot.beads) handle = {};
     for (auto& handle : snapshot.spatial) handle = {};
     for (auto& handle : snapshot.vocoders) handle = {};
+    if (activeProjectSlot_ < 0)
+      initialClapRetired_.store(true, std::memory_order_release);
     if (activeProjectSlot_ >= 0)
       projectSlots_[activeProjectSlot_].state.store(kFree, std::memory_order_release);
     activeProjectSlot_ = slot;
@@ -220,9 +257,17 @@ class AudioCommandQueue {
       projectSlots_[activeProjectSlot_].state.store(kFree, std::memory_order_release);
       activeProjectSlot_ = -1;
     }
+    for (auto& owner : initialClapInstruments_)
+      for (auto& runtime : owner) runtime.reset();
+    for (auto& chain : initialClapInserts_)
+      for (auto& runtime : chain) runtime.reset();
+    initialClapRetired_.store(false, std::memory_order_relaxed);
     initialBlends_.prepare(state->audioProject);
     state->playbackState.blends = &initialBlends_;
     beadsSampleRate_ = (float)state->sampleRate;
+    const uint32_t maxFrames = (uint32_t)std::max(4096, state->mixBufferSize / 2);
+    prepareClapRuntimeSet(state->audioProject, initialClapInstruments_,
+      initialClapInserts_, state->sampleRate, maxFrames);
     for (auto& handle : activeVocoders_) handle = {};
     vocoderPool_.collect();
     spatialInsertPool_.collect();
@@ -239,6 +284,68 @@ class AudioCommandQueue {
   }
 
   void collectBeads() { beadsPool_.collect(); spatialInsertPool_.collect(); vocoderPool_.collect(); }
+
+  ClapRuntime* clapInstrumentRuntime(int owner, int instrument) {
+    if (owner < 0 || owner >= VOICE_OWNER_COUNT ||
+        instrument < 0 || instrument >= PROJECT_MAX_INSTRUMENTS) return nullptr;
+    if (activeProjectSlot_ >= 0)
+      return projectSlots_[activeProjectSlot_].value.clapInstruments[owner][instrument].get();
+    return initialClapInstruments_[owner][instrument].get();
+  }
+
+  ClapRuntime* clapInsertRuntime(int chain, int slot) {
+    if (chain < 0 || chain > PROJECT_MAX_TRACKS || slot < 0 || slot >= 2) return nullptr;
+    if (activeProjectSlot_ >= 0)
+      return projectSlots_[activeProjectSlot_].value.clapInserts[chain][slot].get();
+    return initialClapInserts_[chain][slot].get();
+  }
+
+  void serviceClapAudio() {
+    if (clapStopRequested_.load(std::memory_order_acquire)) {
+      stopActiveClapRuntimes();
+      clapStopAcknowledged_.store(clapStopRequested_.load(std::memory_order_relaxed),
+        std::memory_order_release);
+      return;
+    }
+    visitActiveClapRuntimes([this](ClapRuntime* runtime) { startClapRuntime(runtime); });
+  }
+
+  void stopClapOnAudioThread() {
+    stopActiveClapRuntimes();
+    const int request = clapStopRequested_.fetch_add(1, std::memory_order_acq_rel) + 1;
+    clapStopAcknowledged_.store(request, std::memory_order_release);
+  }
+
+  void requestClapStop() {
+    const int request = clapStopRequested_.fetch_add(1, std::memory_order_acq_rel) + 1;
+    if (clapProcessingCount_.load(std::memory_order_acquire) == 0) {
+      clapStopAcknowledged_.store(request, std::memory_order_release);
+      return;
+    }
+    while (clapStopAcknowledged_.load(std::memory_order_acquire) < request)
+      std::this_thread::yield();
+  }
+
+  void resumeClap() {
+    clapStopRequested_.store(0, std::memory_order_release);
+    clapStopAcknowledged_.store(0, std::memory_order_release);
+  }
+
+  void serviceClapMainThread() {
+    if (initialClapRetired_.exchange(false, std::memory_order_acq_rel)) {
+      for (auto& owner : initialClapInstruments_)
+        for (auto& runtime : owner) runtime.reset();
+      for (auto& chain : initialClapInserts_)
+        for (auto& runtime : chain) runtime.reset();
+    }
+    visitCachedClapRuntimes([](ClapRuntime* runtime) {
+      if (!runtime) return;
+      runtime->plugin->service_main_thread();
+      if (runtime->failed.load(std::memory_order_relaxed) &&
+          !runtime->reported.exchange(true, std::memory_order_relaxed))
+        std::fprintf(stderr, "CLAP processing failed: %s\n", runtime->pluginId.c_str());
+    });
+  }
 
   int pushTrackEnabled(const uint8_t enabled[PROJECT_MAX_TRACKS]) {
     uint64_t mask = 0;
@@ -508,6 +615,8 @@ class AudioCommandQueue {
     BeadsPool::Handle beads[BeadsPool::capacity];
     SpatialInsertPool::Handle spatial[SpatialInsertPool::slots];
     VocoderPool::Handle vocoders[VOICE_OWNER_COUNT * 4];
+    std::shared_ptr<ClapRuntime> clapInstruments[VOICE_OWNER_COUNT][PROJECT_MAX_INSTRUMENTS];
+    std::shared_ptr<ClapRuntime> clapInserts[PROJECT_MAX_TRACKS + 1][2];
   };
   struct AudioCommand { uint8_t type; int a, b, c, d; uint64_t timestamp; PhraseRow row; InstrumentOPLL patch; InstrumentOPL opl; InstrumentSimpleChip simple; InstrumentDX7 dx7; InstrumentFourOp fourOp; InstrumentSID sid; InstrumentMonk monk; };
   // kStartPhraseRowFull is appended after upstream's preview commands so the
@@ -546,7 +655,7 @@ class AudioCommandQueue {
     }
     return -1;
   }
-  int publishProject(const Project& project) {
+  int publishProject(const Project& project, int sampleRate, uint32_t maxFrames) {
     int slot = findFree(projectSlots_);
     if (slot < 0) {
       int superseded = projectPublished_.exchange(-1, std::memory_order_acq_rel);
@@ -556,6 +665,8 @@ class AudioCommandQueue {
     }
     projectSlots_[slot].value.project = project;
     projectSlots_[slot].value.blends.prepare(project);
+    prepareClapRuntimeSet(project, projectSlots_[slot].value.clapInstruments,
+      projectSlots_[slot].value.clapInserts, sampleRate, maxFrames);
     prepareBeads(project, projectSlots_[slot].value.beads);
     if (!prepareSpatial(project, projectSlots_[slot].value.spatial)) {
       for (auto& handle : projectSlots_[slot].value.beads) handle = {};
@@ -583,6 +694,222 @@ class AudioCommandQueue {
       projectSlots_[slot].state.store(kFree, std::memory_order_release);
     }
   }
+    using ClapRuntimePtr = std::shared_ptr<ClapRuntime>;
+    using ClapInstrumentSet = ClapRuntimePtr[VOICE_OWNER_COUNT][PROJECT_MAX_INSTRUMENTS];
+    using ClapInsertSet = ClapRuntimePtr[PROJECT_MAX_TRACKS + 1][2];
+
+    static void reportClapError(const char* pluginId, const std::string& error) {
+      std::fprintf(stderr, "CLAP %s: %s\n", pluginId && *pluginId ? pluginId : "(unknown)",
+        error.c_str());
+    }
+
+    ClapRuntimePtr createClapRuntime(const ClapPluginConfig& config,
+        const chipnomad::clap_host::Descriptor& descriptor, bool instrument,
+        int sampleRate, uint32_t maxFrames) {
+      std::string error;
+      auto plugin = chipnomad::clap_host::Plugin::open(descriptor.path, descriptor.id, &error);
+      if (!plugin) {
+        reportClapError(descriptor.id.c_str(), error);
+        return {};
+      }
+      if (config.stateSize) {
+        if (config.stateSize > CLAP_STATE_CAPACITY) {
+          reportClapError(descriptor.id.c_str(), "saved state exceeds the supported size");
+          return {};
+        }
+        std::vector<uint8_t> bytes(config.stateSize);
+        if (!clapStateCopy(config.stateHandle, bytes.data(), config.stateSize) ||
+            !plugin->load_state(bytes)) {
+          reportClapError(descriptor.id.c_str(), "unable to restore saved plugin state");
+          return {};
+        }
+      }
+      auto parameters = plugin->parameters();
+      auto runtime = std::make_shared<ClapRuntime>();
+      runtime->pluginId = descriptor.id;
+      runtime->path = descriptor.path;
+      runtime->stateHandle = config.stateHandle;
+      runtime->stateSize = config.stateSize;
+      runtime->sampleRate = sampleRate;
+      runtime->maxFrames = maxFrames;
+      runtime->instrument = instrument;
+      runtime->plugin = std::move(plugin);
+      runtime->parameterRanges.reserve(parameters.size());
+      for (const auto& parameter : parameters)
+        runtime->parameterRanges.push_back({parameter.id, parameter.min_value, parameter.max_value});
+      std::sort(runtime->parameterRanges.begin(), runtime->parameterRanges.end(),
+        [](const auto& a, const auto& b) { return a.id < b.id; });
+      runtime->inputLeft.resize(maxFrames);
+      runtime->inputRight.resize(maxFrames);
+      runtime->outputLeft.resize(maxFrames);
+      runtime->outputRight.resize(maxFrames);
+      if (!runtime->plugin->activate(sampleRate, maxFrames,
+          ClapRuntime::eventCapacity + CLAP_INSTRUMENT_PARAMETER_COUNT +
+            CLAP_ADSR_PARAMETER_COUNT)) {
+        reportClapError(descriptor.id.c_str(), "plugin activation failed for the current audio format");
+        return {};
+      }
+      return runtime;
+    }
+
+    ClapRuntimePtr prepareClapRuntime(const ClapPluginConfig& config, bool instrument,
+        ClapRuntimePtr& cached, std::vector<chipnomad::clap_host::Descriptor>& descriptors,
+        bool& scanned, int sampleRate, uint32_t maxFrames) {
+      if (!config.pluginId[0] || sampleRate <= 0 || !maxFrames) {
+        cached.reset();
+        return {};
+      }
+      if (cached && cached->pluginId == config.pluginId &&
+          cached->stateHandle == config.stateHandle && cached->stateSize == config.stateSize &&
+          cached->sampleRate == sampleRate && cached->maxFrames == maxFrames)
+        return cached;
+
+      if (!scanned) {
+        descriptors = chipnomad::clap_host::scan();
+        scanned = true;
+      }
+      const auto& available = descriptors;
+      auto descriptor = std::find_if(available.begin(), available.end(), [&](const auto& item) {
+        return item.id == config.pluginId &&
+          (instrument ? item.instrument : item.audio_effect);
+      });
+      if (descriptor == available.end()) {
+        reportClapError(config.pluginId, instrument ? "instrument plugin was not found" :
+          "effect plugin was not found");
+        cached.reset();
+        return {};
+      }
+      cached = createClapRuntime(config, *descriptor, instrument, sampleRate, maxFrames);
+      return cached;
+    }
+
+    void prepareClapRuntimeSet(const Project& project, ClapInstrumentSet& instruments,
+        ClapInsertSet& inserts, int sampleRate, uint32_t maxFrames) {
+      std::vector<chipnomad::clap_host::Descriptor> descriptors;
+      bool scanned = false;
+      bool layered[PROJECT_MAX_INSTRUMENTS][INSTRUMENT_LAYER_COUNT]{};
+      for (const auto& instrument : project.instruments) {
+        if (instrument.type != InstrumentType::Layer) continue;
+        for (int lane = 0; lane < INSTRUMENT_LAYER_COUNT; ++lane) {
+          const uint8_t child = instrument.chip.layer.entries[lane].instrument;
+          if (child < PROJECT_MAX_INSTRUMENTS &&
+              project.instruments[child].type == InstrumentType::Clap)
+            layered[child][lane] = true;
+        }
+      }
+      for (int owner = 0; owner < VOICE_OWNER_COUNT; ++owner) {
+        const int lane = owner < PROJECT_MAX_TRACKS ? -1 :
+          (owner - PROJECT_MAX_TRACKS) % INSTRUMENT_LAYER_COUNT;
+        const int track = owner < PROJECT_MAX_TRACKS ? owner :
+          (owner - PROJECT_MAX_TRACKS) / INSTRUMENT_LAYER_COUNT;
+        const bool ownerUsed = track < project.tracksCount &&
+          (lane < 0 || std::any_of(layered, layered + PROJECT_MAX_INSTRUMENTS,
+            [lane](const auto& perLane) { return perLane[lane]; }));
+        for (int instrument = 0; instrument < PROJECT_MAX_INSTRUMENTS; ++instrument) {
+          const auto& config = project.instruments[instrument];
+          if (ownerUsed && config.type == InstrumentType::Clap &&
+              (lane < 0 || layered[instrument][lane])) {
+            instruments[owner][instrument] = prepareClapRuntime(config.chip.clap, true,
+              cachedClapInstruments_[owner][instrument], descriptors, scanned, sampleRate, maxFrames);
+          } else {
+            cachedClapInstruments_[owner][instrument].reset();
+            instruments[owner][instrument].reset();
+          }
+        }
+      }
+      for (int chain = 0; chain <= PROJECT_MAX_TRACKS; ++chain) {
+        const auto* configs = chain == PROJECT_MAX_TRACKS
+          ? project.masterInserts : project.trackInserts[chain];
+        for (int slot = 0; slot < 2; ++slot) {
+          if (configs[slot].module == insertClap) {
+            inserts[chain][slot] = prepareClapRuntime(configs[slot].clap, false,
+              cachedClapInserts_[chain][slot], descriptors, scanned, sampleRate, maxFrames);
+          } else {
+            cachedClapInserts_[chain][slot].reset();
+            inserts[chain][slot].reset();
+          }
+        }
+      }
+    }
+
+    template <typename Callback>
+    void visitCachedClapRuntimes(Callback callback) {
+      for (auto& owner : cachedClapInstruments_)
+        for (auto& runtime : owner) callback(runtime.get());
+      for (auto& chain : cachedClapInserts_)
+        for (auto& runtime : chain) callback(runtime.get());
+    }
+
+    template <typename Callback>
+    void visitActiveClapRuntimes(Callback callback) {
+      if (activeProjectSlot_ >= 0) {
+        auto& snapshot = projectSlots_[activeProjectSlot_].value;
+        for (auto& owner : snapshot.clapInstruments)
+          for (auto& runtime : owner) callback(runtime.get());
+        for (auto& chain : snapshot.clapInserts)
+          for (auto& runtime : chain) callback(runtime.get());
+      } else {
+        for (auto& owner : initialClapInstruments_)
+          for (auto& runtime : owner) callback(runtime.get());
+        for (auto& chain : initialClapInserts_)
+          for (auto& runtime : chain) callback(runtime.get());
+      }
+    }
+
+    void startClapRuntime(ClapRuntime* runtime) {
+      if (!runtime || runtime->failed.load(std::memory_order_relaxed) ||
+          runtime->processing.load(std::memory_order_relaxed)) return;
+      if (runtime->plugin->start()) {
+        runtime->processing.store(true, std::memory_order_release);
+        clapProcessingCount_.fetch_add(1, std::memory_order_release);
+      } else {
+        runtime->failed.store(true, std::memory_order_relaxed);
+      }
+    }
+
+    void stopClapRuntime(ClapRuntime* runtime) {
+      if (runtime && runtime->processing.exchange(false, std::memory_order_acq_rel)) {
+        runtime->plugin->stop();
+        clapProcessingCount_.fetch_sub(1, std::memory_order_release);
+      }
+    }
+
+    void stopActiveClapRuntimes() {
+      visitActiveClapRuntimes([this](ClapRuntime* runtime) { stopClapRuntime(runtime); });
+    }
+
+    void applyClapRuntimes(const ProjectSnapshot& next) {
+      auto stopChanged = [this](ClapRuntime* previous, ClapRuntime* current) {
+        if (previous != current && previous && previous->processing.exchange(false,
+            std::memory_order_acq_rel)) {
+          previous->plugin->stop();
+          clapProcessingCount_.fetch_sub(1, std::memory_order_release);
+        }
+      };
+      auto startChanged = [this](ClapRuntime* previous, ClapRuntime* current) {
+        if (previous != current && current &&
+            !clapStopRequested_.load(std::memory_order_acquire))
+          startClapRuntime(current);
+      };
+      for (int owner = 0; owner < VOICE_OWNER_COUNT; ++owner)
+        for (int instrument = 0; instrument < PROJECT_MAX_INSTRUMENTS; ++instrument) {
+          ClapRuntime* previous = activeProjectSlot_ >= 0
+            ? projectSlots_[activeProjectSlot_].value.clapInstruments[owner][instrument].get()
+            : initialClapInstruments_[owner][instrument].get();
+          ClapRuntime* current = next.clapInstruments[owner][instrument].get();
+          stopChanged(previous, current);
+          startChanged(previous, current);
+        }
+      for (int chain = 0; chain <= PROJECT_MAX_TRACKS; ++chain)
+        for (int slot = 0; slot < 2; ++slot) {
+          ClapRuntime* previous = activeProjectSlot_ >= 0
+            ? projectSlots_[activeProjectSlot_].value.clapInserts[chain][slot].get()
+            : initialClapInserts_[chain][slot].get();
+          ClapRuntime* current = next.clapInserts[chain][slot].get();
+          stopChanged(previous, current);
+          startChanged(previous, current);
+        }
+    }
   void prepareVocoders(const Project& project, VocoderPool::Handle* handles) {
     bool direct[4] = {}, layered[4] = {};
     for (const auto& instrument : project.instruments) {
@@ -694,6 +1021,14 @@ class AudioCommandQueue {
   Slot<ProjectSnapshot> projectSlots_[kSlotCount];
   PreparedBlends initialBlends_;
   int activeProjectSlot_ = -1;
+  ClapRuntimePtr initialClapInstruments_[VOICE_OWNER_COUNT][PROJECT_MAX_INSTRUMENTS];
+  ClapRuntimePtr initialClapInserts_[PROJECT_MAX_TRACKS + 1][2];
+  ClapRuntimePtr cachedClapInstruments_[VOICE_OWNER_COUNT][PROJECT_MAX_INSTRUMENTS];
+  ClapRuntimePtr cachedClapInserts_[PROJECT_MAX_TRACKS + 1][2];
+  std::atomic<int> clapProcessingCount_{0};
+  std::atomic<int> clapStopRequested_{0};
+  std::atomic<int> clapStopAcknowledged_{0};
+  std::atomic<bool> initialClapRetired_{false};
   Slot<Settings> settingsSlots_[kSlotCount];
   Slot<PlaybackStatus> statusSlots_[kSlotCount];
   Slot<PendingStart> pendingStartSlots_[kSlotCount];
@@ -1887,7 +2222,26 @@ int chipnomadQueueTrackEnabled(ChipNomadState* state, const uint8_t enabled[PROJ
 }
 
 int chipnomadQueueProjectRefresh(ChipNomadState* state) {
-  return state && state->audioCommands ? state->audioCommands->pushProject(state->project) : 0;
+  return state && state->audioCommands
+    ? state->audioCommands->pushProject(state->project, state->sampleRate,
+        (uint32_t)std::max(4096, state->mixBufferSize / 2))
+    : 0;
+}
+
+void chipnomadRequestClapStop(ChipNomadState* state) {
+  if (state && state->audioCommands) state->audioCommands->requestClapStop();
+}
+
+void chipnomadResumeClap(ChipNomadState* state) {
+  if (state && state->audioCommands) state->audioCommands->resumeClap();
+}
+
+void chipnomadStopClapAudio(ChipNomadState* state) {
+  if (state && state->audioCommands) state->audioCommands->stopClapOnAudioThread();
+}
+
+void chipnomadServiceClapMainThread(ChipNomadState* state) {
+  if (state && state->audioCommands) state->audioCommands->serviceClapMainThread();
 }
 
 int chipnomadQueuePlaybackScale(ChipNomadState* state, uint8_t root, ScalePreset preset) {
@@ -2492,6 +2846,184 @@ static void updateInsertValues(ChipNomadState* state) {
   }
 }
 
+static bool appendClapParameterEventById(ClapRuntime* runtime, uint32_t id,
+    double normalized, chipnomad::clap_host::Event* events, uint32_t* count) {
+  if (!runtime || *count >= ClapRuntime::eventCapacity +
+      CLAP_INSTRUMENT_PARAMETER_COUNT + CLAP_ADSR_PARAMETER_COUNT)
+    return false;
+  if (id == UINT32_MAX) return true;
+  const auto range = std::lower_bound(runtime->parameterRanges.begin(),
+    runtime->parameterRanges.end(), id,
+    [](const ClapRuntime::ParameterRange& item, uint32_t value) { return item.id < value; });
+  if (range == runtime->parameterRanges.end() || range->id != id) return true;
+  normalized = std::max(0.0, std::min(1.0, normalized));
+  chipnomad::clap_host::Event event{};
+  event.type = chipnomad::clap_host::Event::Type::parameter;
+  event.parameter_id = id;
+  event.value = range->minimum + normalized * (range->maximum - range->minimum);
+  events[(*count)++] = event;
+  return true;
+}
+
+static bool appendClapParameterEvent(ClapRuntime* runtime, const ClapPluginConfig& config,
+    int slot, double normalized, chipnomad::clap_host::Event* events, uint32_t* count) {
+  if (slot < 0 || slot >= config.parameterCount || slot >= CLAP_INSTRUMENT_PARAMETER_COUNT)
+    return false;
+  return appendClapParameterEventById(runtime, config.parameterIds[slot], normalized,
+    events, count);
+}
+
+static void processClapInstrument(ChipNomadState* state, int owner, int instrumentIndex,
+                                  int frames, PlaybackTrackState* track) {
+  ClapRuntime* runtime = state->audioCommands->clapInstrumentRuntime(owner, instrumentIndex);
+  if (!runtime || !runtime->processing.load(std::memory_order_relaxed) ||
+      runtime->failed.load(std::memory_order_relaxed)) return;
+  const Instrument& instrument = state->audioProject.instruments[instrumentIndex];
+  const ClapPluginConfig& config = instrument.chip.clap;
+  std::array<chipnomad::clap_host::Event,
+    ClapRuntime::eventCapacity + CLAP_INSTRUMENT_PARAMETER_COUNT + CLAP_ADSR_PARAMETER_COUNT> events{};
+  uint32_t eventCount = 0;
+  for (int slot = 0; slot < config.parameterCount &&
+       slot < CLAP_INSTRUMENT_PARAMETER_COUNT; ++slot) {
+    double normalized = config.parameterValues[slot];
+    if (track->note.instrument == instrumentIndex &&
+        (config.modulatableParameterMask & (1u << slot))) {
+      const FX fx = (FX)clapParameterFX(slot);
+      if (track->note.fx[fx].isOn) normalized = track->note.fx[fx].fxValue / 255.0;
+      for (const auto& modulation : track->note.modulation) {
+        if (!modulation.modulation ||
+            instrumentGenericModDestination(instrument.type,
+              modulation.modulation->destination) != clapParameterModDestination(slot))
+          continue;
+        const int base = (int)(normalized * 255.0 + 0.5);
+        const int offset = playbackModScaleToRange(modulation.outValue, 255);
+        normalized = clampInt(modulationIsAdditive(modulation.modulation->type)
+          ? base + offset : offset, 0, 255) / 255.0;
+      }
+    }
+    if (!appendClapParameterEvent(runtime, config, slot, normalized,
+        events.data(), &eventCount)) {
+      runtime->failed.store(true, std::memory_order_relaxed);
+      runtime->pendingCount = 0;
+      return;
+    }
+  }
+  for (int slot = 0; slot < CLAP_ADSR_PARAMETER_COUNT; ++slot) {
+    if (!(config.adsrParameterMask & (1u << slot))) continue;
+    double normalized = config.adsrParameterValues[slot];
+    if (track->note.instrument == instrumentIndex &&
+        (config.modulatableAdsrMask & (1u << slot))) {
+      const FX fx = (FX)(fxCLP9 + slot);
+      if (track->note.fx[fx].isOn) normalized = track->note.fx[fx].fxValue / 255.0;
+      for (const auto& modulation : track->note.modulation) {
+        if (!modulation.modulation ||
+            instrumentGenericModDestination(instrument.type,
+              modulation.modulation->destination) != genericModFirstClapADSR + slot)
+          continue;
+        const int base = (int)(normalized * 255.0 + 0.5);
+        const int offset = playbackModScaleToRange(modulation.outValue, 255);
+        normalized = clampInt(modulationIsAdditive(modulation.modulation->type)
+          ? base + offset : offset, 0, 255) / 255.0;
+      }
+    }
+    if (!appendClapParameterEventById(runtime, config.adsrParameterIds[slot],
+        normalized, events.data(), &eventCount)) {
+      runtime->failed.store(true, std::memory_order_relaxed);
+      runtime->pendingCount = 0;
+      return;
+    }
+  }
+  if (eventCount + runtime->pendingCount > events.size()) {
+    runtime->failed.store(true, std::memory_order_relaxed);
+    runtime->pendingCount = 0;
+    return;
+  }
+  for (uint32_t i = 0; i < runtime->pendingCount; ++i)
+    events[eventCount++] = runtime->pendingEvents[i];
+  runtime->pendingCount = 0;
+  std::fill(runtime->inputLeft.begin(), runtime->inputLeft.begin() + frames, 0.0f);
+  std::fill(runtime->inputRight.begin(), runtime->inputRight.begin() + frames, 0.0f);
+  if (!runtime->plugin->process(runtime->inputLeft.data(), runtime->inputRight.data(),
+      runtime->outputLeft.data(), runtime->outputRight.data(), frames,
+      events.data(), eventCount)) {
+    runtime->failed.store(true, std::memory_order_relaxed);
+    return;
+  }
+  const int trackIndex = voiceOwnerTrack(owner);
+  if (!trackNeedsRender(state, trackIndex)) return;
+  float* rendered = state->mixBuffer;
+  for (int i = 0; i < frames; ++i) {
+    const float left = std::isfinite(runtime->outputLeft[i]) ? runtime->outputLeft[i] : 0.0f;
+    const float right = std::isfinite(runtime->outputRight[i]) ? runtime->outputRight[i] : 0.0f;
+    rendered[i * 2] = left;
+    rendered[i * 2 + 1] = right;
+  }
+  if (owner >= PROJECT_MAX_TRACKS)
+    processLayerVoiceEQ(state, owner, 0, rendered, frames);
+  captureVoiceMonitor(state, owner, rendered, frames, 2, 1.0f);
+  if (owner >= PROJECT_MAX_TRACKS)
+    captureVoiceMonitor(state, trackIndex, rendered, frames, 2, 1.0f);
+  float gain = state->audioProject.trackVolume[trackIndex] / 100.0f *
+    instrument.volume / 255.0f;
+  if (owner >= PROJECT_MAX_TRACKS) gain *= track->note.volume1 / 255.0f;
+  const TrackPanMix pan = makeVoiceOwnerPanMix(state, owner);
+  for (int i = 0; i < frames; ++i)
+    mixTrackFrame(state, trackIndex, rendered[i * 2] * gain,
+      rendered[i * 2 + 1] * gain, i, pan, owner);
+}
+
+static void renderClapInstruments(ChipNomadState* state, int frames) {
+  for (int owner = 0; owner < voiceOwnerLimit(state); ++owner) {
+    if (!voiceOwnerValid(state, owner)) continue;
+    PlaybackTrackState* track = voiceOwnerState(state, owner);
+    for (int instrument = 0; instrument < PROJECT_MAX_INSTRUMENTS; ++instrument)
+      if (state->audioProject.instruments[instrument].type == InstrumentType::Clap)
+        processClapInstrument(state, owner, instrument, frames, track);
+  }
+}
+
+struct ClapInsertProcessContext {
+  ChipNomadState* state;
+  int chain;
+};
+
+static bool processClapInsert(void* opaque, int slot, float* left, float* right,
+    int frames, const uint8_t values[8]) {
+  auto* context = static_cast<ClapInsertProcessContext*>(opaque);
+  ClapRuntime* runtime = context->state->audioCommands->clapInsertRuntime(context->chain, slot);
+  if (!runtime || !runtime->processing.load(std::memory_order_relaxed) ||
+      runtime->failed.load(std::memory_order_relaxed)) return false;
+  const InsertConfig& config = context->chain == PROJECT_MAX_TRACKS
+    ? context->state->audioProject.masterInserts[slot]
+    : context->state->audioProject.trackInserts[context->chain][slot];
+  std::array<chipnomad::clap_host::Event,
+    ClapRuntime::eventCapacity + CLAP_INSTRUMENT_PARAMETER_COUNT + CLAP_ADSR_PARAMETER_COUNT> events{};
+  uint32_t eventCount = 0;
+  for (int parameter = 0; parameter < config.clap.parameterCount &&
+       parameter < CLAP_SELECTED_PARAMETER_COUNT; ++parameter) {
+    if (!appendClapParameterEvent(runtime, config.clap, parameter,
+        values[parameter] / 255.0, events.data(), &eventCount)) {
+      runtime->failed.store(true, std::memory_order_relaxed);
+      return false;
+    }
+  }
+  for (int i = 0; i < frames; ++i) {
+    runtime->inputLeft[i] = left[i];
+    runtime->inputRight[i] = right[i];
+  }
+  if (!runtime->plugin->process(runtime->inputLeft.data(), runtime->inputRight.data(),
+      runtime->outputLeft.data(), runtime->outputRight.data(), frames,
+      events.data(), eventCount)) {
+    runtime->failed.store(true, std::memory_order_relaxed);
+    return false;
+  }
+  for (int i = 0; i < frames; ++i) {
+    left[i] = std::isfinite(runtime->outputLeft[i]) ? runtime->outputLeft[i] : 0.0f;
+    right[i] = std::isfinite(runtime->outputRight[i]) ? runtime->outputRight[i] : 0.0f;
+  }
+  return true;
+}
+
 static void processTrackMix(ChipNomadState* state, float* output, int frames) {
   for (int t = 0; t < state->audioProject.tracksCount; ++t) {
     if (!(state->trackMixMask & (1u << t)) || !trackNeedsRender(state, t)) continue;
@@ -2501,7 +3033,9 @@ static void processTrackMix(ChipNomadState* state, float* output, int frames) {
         sidechainFor(state, state->audioProject.trackInserts[t][0].module, state->insertValues[t][0]),
         sidechainFor(state, state->audioProject.trackInserts[t][1].module, state->insertValues[t][1])
       };
-      state->insertChains[t]->process(samples, frames, state->insertValues[t], sidechain, state->audioProject.ayWavetables);
+      ClapInsertProcessContext clapContext{state, t};
+      state->insertChains[t]->process(samples, frames, state->insertValues[t], sidechain,
+        state->audioProject.ayWavetables, processClapInsert, &clapContext);
     }
     if ((state->audioInputRoutedTrackMask | state->audioModTrackMask) & (1u << t))
       memcpy(state->audioInputTrackCurrent + (size_t)t * state->mixBufferSize,
@@ -2539,7 +3073,9 @@ static void processMasterMix(ChipNomadState* state, float* output, int frames,
       sidechainFor(state, state->audioProject.masterInserts[0].module, values[0]),
       sidechainFor(state, state->audioProject.masterInserts[1].module, values[1])
     };
-    state->masterInsertChain->process(output, frames, values, sidechain, state->audioProject.ayWavetables);
+    ClapInsertProcessContext clapContext{state, PROJECT_MAX_TRACKS};
+    state->masterInsertChain->process(output, frames, values, sidechain,
+      state->audioProject.ayWavetables, processClapInsert, &clapContext);
   }
   for (int t = 0; t < state->audioProject.tracksCount; ++t)
     if ((state->masterSidechainExcludeMask & (1u << t)) &&
@@ -2562,6 +3098,7 @@ static void processMasterMix(ChipNomadState* state, float* output, int frames,
 
 int chipnomadRender(ChipNomadState* state, float* buffer, int samples, const float* liveInput) {
   if (!state || !buffer || samples <= 0 || samples > INT_MAX / 2) return 0;
+  state->audioCommands->serviceClapAudio();
   // Real wall-clock reference for this callback: a row that lands N samples
   // into it is due N/sampleRate seconds after "now", not "now" itself - see
   // midiRouterEmitNoteOn for why this matters (this callback can compute
@@ -2704,6 +3241,7 @@ int chipnomadRender(ChipNomadState* state, float* buffer, int samples, const flo
     renderStereoVoiceTracks(state,state->fourOpVoices,frames);
     renderStereoVoiceTracks(state,state->oplVoices,frames);
     renderMonoVoiceTracks(state,state->simpleChipVoices,frames,true);
+    renderClapInstruments(state, frames);
     SIDVoice* sidPool[VOICE_OWNER_COUNT*CHORD_MAX_VOICES];int sidCount=0;
     // Order roots first across tracks; deterministic stealing retains new roots.
     if (state->sidVoices[0][0]) {
@@ -2894,6 +3432,38 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
         if (!state->bass808Voices[trackIdx][0]) break;
         applyEvent(state->bass808Voices[trackIdx]);
         break;
+      case InstrumentType::Clap: {
+        ClapRuntime* runtime = state->audioCommands->clapInstrumentRuntime(
+          trackIdx, track->note.instrument);
+        if (!runtime) break;
+        if (track->note.noteReleased || track->note.noteKilled) {
+          for (int key = 0; key < 128; ++key) {
+            if (!runtime->activeNotes[key]) continue;
+            chipnomad::clap_host::Event event{};
+            event.type = chipnomad::clap_host::Event::Type::note_off;
+            event.key = (uint8_t)key;
+            event.velocity = 0;
+            runtime->queueEvent(event);
+            runtime->activeNotes[key] = 0;
+          }
+        }
+        if (track->note.noteTriggered && !track->note.noteKilled) {
+          int volume = clampInt(track->note.volume + track->note.volumeOffset,
+            0, PHRASE_VOLUME_MAX);
+          int velocity = volume * 127 / PHRASE_VOLUME_MAX;
+          if (trackIdx >= PROJECT_MAX_TRACKS)
+            velocity = velocity * track->note.volume1 / 255;
+          for (int slot = 0; slot < track->chordVoiceCount; ++slot) {
+            const int key = clampInt(12 + track->chordPitchFinal[slot], 0, 127);
+            chipnomad::clap_host::Event event{};
+            event.type = chipnomad::clap_host::Event::Type::note_on;
+            event.key = (uint8_t)key;
+            event.velocity = (uint8_t)velocity;
+            if (runtime->queueEvent(event)) runtime->activeNotes[key] = 1;
+          }
+        }
+        break;
+      }
       case InstrumentType::Midi: {
         // No voice object: send real MIDI Note On/Off instead, through the
         // router (see midi/midi_router.h), which tracks the active note per

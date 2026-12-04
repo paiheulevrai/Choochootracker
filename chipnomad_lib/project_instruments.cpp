@@ -16,15 +16,15 @@ ClapStatePool& clapStatePool() {
 }
 }
 
-bool clapStateStore(const uint8_t* data, uint16_t size, uint32_t* handle) {
+bool clapStateStore(const uint8_t* data, uint32_t size, uint32_t* handle) {
   if (!handle || (size && !data) || size > CLAP_STATE_CAPACITY) return false;
   if (!size) {
     *handle = 0;
     return true;
   }
   auto& pool = clapStatePool();
-  // shortcut: the immutable per-process pool is capped at 8 MiB; raise if projects need more saved plugin state.
-  constexpr size_t maxStoredBytes = 8 * 1024 * 1024;
+  // shortcut: the immutable per-process pool is capped at 64 MiB; reclaim handles if long sessions need more.
+  constexpr size_t maxStoredBytes = 64 * 1024 * 1024;
   std::lock_guard<std::mutex> lock(pool.mutex);
   for (size_t i = 0; i < pool.states.size(); ++i) {
     if (pool.states[i].size() == size && !memcmp(pool.states[i].data(), data, size)) {
@@ -39,7 +39,7 @@ bool clapStateStore(const uint8_t* data, uint16_t size, uint32_t* handle) {
   return true;
 }
 
-bool clapStateCopy(uint32_t handle, uint8_t* data, uint16_t size) {
+bool clapStateCopy(uint32_t handle, uint8_t* data, uint32_t size) {
   if (!handle) return size == 0;
   auto& pool = clapStatePool();
   std::lock_guard<std::mutex> lock(pool.mutex);
@@ -636,7 +636,9 @@ static const InstrumentFX fxSintered[]={F(fxSMDL,"SMD"),F(fxSDC,"SDC"),F(fxSMD,"
 static const InstrumentFX fxBass808[]={F(fxBWF,"BWF"),F(fxBSW,"BSW"),F(fxBSL,"BSL"),F(fxBDR,"BDR"),F(fxGLD,"GLD"),F(fxB80CF,"BCF"),F(fxB80RS,"BRS")};
 static const InstrumentFX fxClap[]={
   F(fxCLP1,"CP1"),F(fxCLP2,"CP2"),F(fxCLP3,"CP3"),F(fxCLP4,"CP4"),
-  F(fxCLP5,"CP5"),F(fxCLP6,"CP6"),F(fxCLP7,"CP7"),F(fxCLP8,"CP8")
+  F(fxCLP5,"CP5"),F(fxCLP6,"CP6"),F(fxCLP7,"CP7"),F(fxCLP8,"CP8"),
+  F(fxCLP9,"C09"),F(fxCLP10,"C10"),F(fxCLP11,"C11"),F(fxCLP12,"C12"),
+  F(fxCLP13,"C13"),F(fxCLP14,"C14"),F(fxCLP15,"C15"),F(fxCLP16,"C16")
 };
 static const InstrumentFX fxMidi[]={F(fxMC1,"MC1"),F(fxMC2,"MC2"),F(fxMC3,"MC3"),F(fxMC4,"MC4"),F(fxMLG,"MLG"),F(fxMLN,"MLN")};
 #undef F
@@ -725,7 +727,17 @@ int instrumentFXAvailable(InstrumentType type, FXId fx) {
 int instrumentFXAvailableForInstrument(const Instrument* instrument, FXId fx) {
   if (instrument && instrument->type == InstrumentType::Clap &&
       fx >= fxCLP1 && fx <= fxCLP8)
-    return fx - fxCLP1 < instrument->chip.clap.parameterCount;
+    return fx - fxCLP1 < instrument->chip.clap.parameterCount &&
+      (instrument->chip.clap.modulatableParameterMask & (1u << (fx - fxCLP1)));
+  if (instrument && instrument->type == InstrumentType::Clap &&
+      fx >= fxCLP9 && fx <= fxCLP12)
+    return instrument->chip.clap.adsrParameterMask &
+      instrument->chip.clap.modulatableAdsrMask & (1u << (fx - fxCLP9));
+  if (instrument && instrument->type == InstrumentType::Clap &&
+      fx >= fxCLP13 && fx <= fxCLP16)
+    return CLAP_SELECTED_PARAMETER_COUNT + fx - fxCLP13 < instrument->chip.clap.parameterCount &&
+      (instrument->chip.clap.modulatableParameterMask &
+        (1u << (CLAP_SELECTED_PARAMETER_COUNT + fx - fxCLP13)));
   if(instrument && fx>=fxOAR&&fx<=fxLEN) { if(!trackerDirectFMAvailable(instrument->type,fx))return 0; NativeFXInfo info{}; return instrumentDirectFMInfo(instrument,fx,&info); }
   if (!instrument || !instrumentFXAvailable(instrument->type, fx)) return 0;
   if(fx>=fxOL1&&fx<=fxOL6)return fx-fxOL1<instrumentFMOperatorCount(instrument);
@@ -755,9 +767,15 @@ int instrumentFXAvailableInProject(const Project* project, uint8_t instrumentInd
 int instrumentModDestinationAvailable(const Instrument* instrument, int destination) {
   InstrumentType type = instrument ? instrument->type : InstrumentType::none;
   int generic = instrumentGenericModDestination(type, destination);
-  if (generic >= genericModFirstClapParameter)
+  const int clapSlot = clapModDestinationParameterSlot(generic);
+  if (clapSlot >= 0)
     return instrument && type == InstrumentType::Clap &&
-      generic - genericModFirstClapParameter < instrument->chip.clap.parameterCount;
+      clapSlot < instrument->chip.clap.parameterCount &&
+      (instrument->chip.clap.modulatableParameterMask & (1u << clapSlot));
+  if (generic >= genericModFirstClapADSR && generic < genericModFirstClapExtraParameter)
+    return instrument && type == InstrumentType::Clap &&
+      (instrument->chip.clap.adsrParameterMask & instrument->chip.clap.modulatableAdsrMask &
+        (1u << (generic - genericModFirstClapADSR)));
   if (instrument && isOPL(type) && instrument->chip.opl.topology==OPLTopology::twoOperator && generic>=genericModFMOperator3 && generic<=genericModFMOperator6) return 0;
   int fx,op;
   if(nativeFMModTarget(generic,&fx,&op)) { NativeFXInfo info{};return instrument && instrumentNativeFXInfo(instrument,fx,&info,op); }
@@ -811,9 +829,17 @@ InstrumentVoicePostSettings* instrumentVoicePostSettings(Instrument* instrument)
 int instrumentMotionDestination(const Instrument* instrument, int destination, FXId* fx, int* base, int* range, InstrumentMotionValue* value) {
   if(!instrument || !instrumentModDestinationAvailable(instrument,destination))return 0;
   int generic = instrumentGenericModDestination(instrument->type, destination);
-  if (generic >= genericModFirstClapParameter) {
-    const int slot = generic - genericModFirstClapParameter;
-    *fx = (FXId)(fxCLP1 + slot);
+  if (generic >= genericModFirstClapADSR && generic < genericModFirstClapExtraParameter) {
+    const int slot = generic - genericModFirstClapADSR;
+    *fx = (FXId)(fxCLP9 + slot);
+    *base = (int)(instrument->chip.clap.adsrParameterValues[slot] * 255.0 + 0.5);
+    *range = 255;
+    *value = InstrumentMotionValue::raw;
+    return 1;
+  }
+  const int slot = clapModDestinationParameterSlot(generic);
+  if (slot >= 0) {
+    *fx = clapParameterFX(slot);
     *base = (int)(instrument->chip.clap.parameterValues[slot] * 255.0 + 0.5);
     *range = 255;
     *value = InstrumentMotionValue::raw;
@@ -1068,6 +1094,8 @@ int instrumentGenericModDestination(InstrumentType type, int destination) {
 
 int instrumentModDestinationMax(InstrumentType type) {
   InstrumentFunctions functions = getInstrumentFunctions(type);
+  if (type == InstrumentType::Clap)
+    return functions.modDestinationsCount + genericModTotalCount;
   for(int g=genericModTotalCount-1;g>=genericModFMBrightness;--g)
     if(instrumentNativeModDestination(type,g))return functions.modDestinationsCount+1+g;
   return functions.modDestinationsCount + genericModFMBrightness;
@@ -1083,8 +1111,13 @@ const char* instrumentModDestinationName(InstrumentType type, int destination) {
 const char* instrumentModDestinationNameForInstrument(const Instrument* instrument, int destination) {
   if (instrument && instrument->type == InstrumentType::Clap) {
     int generic = instrumentGenericModDestination(instrument->type, destination);
-    if (generic >= genericModFirstClapParameter) {
-      int slot = generic - genericModFirstClapParameter;
+    if (generic >= genericModFirstClapADSR && generic < genericModFirstClapExtraParameter) {
+      static const char* names[] = {"Attack", "Decay", "Sustain", "Release"};
+      const int slot = generic - genericModFirstClapADSR;
+      if (slot < 4) return names[slot];
+    }
+    const int slot = clapModDestinationParameterSlot(generic);
+    if (slot >= 0) {
       if (slot < instrument->chip.clap.parameterCount &&
           instrument->chip.clap.parameterNames[slot][0])
         return instrument->chip.clap.parameterNames[slot];

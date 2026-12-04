@@ -56,8 +56,10 @@ const AppScreen screenSampleSettings = {nullptr, nullptr, noOp, noOp, ignoreInpu
 int cInstrument = 0;
 // Instrument screen boundaries for exercising the real native preview helper.
 int mockEnvelopePreviewCount;
-void instrumentCommonDrawEnvelopePreview(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t) {
+int mockEnvelopePreviewRows;
+void instrumentCommonDrawEnvelopePreview(uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, int rows) {
   ++mockEnvelopePreviewCount;
+  mockEnvelopePreviewRows = rows;
 }
 int instrumentCommonDrawVoicePostCursor(int, int) { return 0; }
 int instrumentCommonDrawVoicePostField(int, int, CellState, const InstrumentVoicePostSettings*) { return 0; }

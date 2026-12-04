@@ -134,6 +134,13 @@ void selectionPopupSetup(const char* popupTitle, const SelectionItem* items,
 
 bool selectionPopupIsFullWidth(void) { return fullWidth; }
 
+int selectionPopupCurrentValue(void) {
+  if (rootCount <= 0) return -1;
+  const auto* category = currentCategory();
+  return activePanel == 1 && category->childCount ?
+    category->children[itemIndex].value : category->value;
+}
+
 static void setup(int input) { stopMidiPreview(); }
 
 static void fullRedraw() {
@@ -148,7 +155,8 @@ static void fullRedraw() {
     gfxPrintf(0,2,"%.40s",statusText.c_str());
   }
   const SelectionItem* category = currentCategory();
-  const bool rootHelper = fullWidth && !collectionLayout && activePanel == 0 && category->helper;
+  const bool rootHelper = !collectionLayout && activePanel == 0 && category->helper &&
+    (fullWidth || !category->childCount);
   // Eight track previews occupy rows 3..10 on the SoundFont screen. Keep the
   // selected name on row 11, where it can use the full width of its panel.
   int categoryStart = collectionLayout ? std::max(0,categoryIndex-14) : std::max(0,categoryIndex-7);

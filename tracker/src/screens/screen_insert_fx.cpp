@@ -4,12 +4,16 @@
 #include "selection_popup.h"
 #include "utils.h"
 #include "audio_manager.h"
+#include "app.h"
 #include "clap_host.h"
+#include "clap_parameter_picker.h"
+#include "clap_preset_picker.h"
 #include <stdio.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "external/clap/include/clap/ext/params.h"
 
@@ -22,17 +26,25 @@ static int displayedCpuLoad = -1;
 static bool master;
 static int parameterPopupSlot;
 static int parameterButtonDown;
+static int presetButtonDown;
+static ClapPresetPicker clapPresetPicker;
+static chipnomad::clap_host::Descriptor clapPresetDescriptor;
 static std::vector<chipnomad::clap_host::Descriptor> clapDescriptors;
 static std::vector<chipnomad::clap_host::Parameter> clapParameters[2];
 static std::vector<SelectionItem> clapPluginItems;
-static std::vector<SelectionItem> clapParameterItems;
+static ClapParameterPicker clapParameterPicker;
+static std::unordered_map<std::string, int> lastClapParameterSelections;
 static std::string cachedPluginId[2];
 static bool clapPluginAvailable[2];
-static int columns(int) { return 2; }
+static constexpr int kClapEffectPickerBase = 0x20000;
 static int y(int row) { return 3 + row + (row >= 5 ? 2 : 0); }
 static InsertConfig& config(int row) {
   return master ? chipnomadState->project.masterInserts[row / 5] :
                   chipnomadState->project.trackInserts[*pSongTrack][row / 5];
+}
+static int columns(int row) {
+  if (row % 5 == 0 && config(row).module == insertClap) return 3;
+  return row % 5 && config(row).module == insertClap ? 4 : 2;
 }
 static void refreshClapParameters(const InsertConfig& c, int slot) {
   if (c.module != insertClap) {
@@ -80,6 +92,7 @@ static const chipnomad::clap_host::Parameter* clapParameter(const InsertConfig& 
   return nullptr;
 }
 static int parameter(int col, int row) {
+  if (row % 5 && config(row).module == insertClap) col /= 2;
   int index = col * 4 + row % 5 - 1;
   if (row % 5 && config(row).module == insertTransient) {
     static const int order[] = {0, 3, 4, 2, 1, 5, 6, 7};
@@ -88,7 +101,7 @@ static int parameter(int col, int row) {
   return index;
 }
 static int valid(int col, int row) {
-  return row >= 0 && row < 10 && col >= 0 && col < 2 &&
+  return row >= 0 && row < 10 && col >= 0 && col < columns(row) &&
          (row % 5 == 0 || insertParameterActive(config(row).module, parameter(col, row), config(row).values[0]));
 }
 static void drawCpuLoad(int cpuLoad) {
@@ -104,6 +117,10 @@ static void drawStatic() {
 }
 static void hint(int col, int row) {
   auto& c = config(row);
+  if (row % 5 == 0 && c.module == insertClap && col == 1) {
+    screenMessage(0, "EDIT: browse native CLAP presets");
+    return;
+  }
   int p = parameter(col, row);
   if (row % 5) {
     if (c.module == insertClap) {
@@ -125,6 +142,16 @@ static void hint(int col, int row) {
                   col ? "Bypass retains settings" : "Select insert module");
 }
 static void cursor(int col, int row) {
+  if (row % 5 == 0 && config(row).module == insertClap) {
+    gfxCursor(col == 0 ? 4 : col == 1 ? 17 : 27, y(row), col == 0 ? 11 : col == 1 ? 6 : 3);
+    hint(col, row);
+    return;
+  }
+  if (row % 5 && config(row).module == insertClap) {
+    gfxCursor(col / 2 * 17 + (col % 2 ? 12 : 2), y(row), col % 2 ? 2 : 10);
+    hint(col, row);
+    return;
+  }
   gfxCursor(row % 5 == 0 ? (col ? 27 : 4) : col * 17 + 12, y(row),
             row % 5 == 0 ? (col ? 3 : 11) : 2);
   hint(col, row);
@@ -132,6 +159,29 @@ static void cursor(int col, int row) {
 static void field(int col, int row, CellState) {
   auto& c = config(row);
   if (c.module == insertClap) refreshClapParameters(c, row / 5);
+  if (row % 5 == 0 && c.module == insertClap && col) {
+    gfxSetFgColor(appSettings.colorScheme.textDefault);
+    if (col == 1) gfxPrint(17, y(row), "Preset");
+    else gfxPrintf(24, y(row), "BP %s", c.bypass ? "ON " : "OFF");
+    return;
+  }
+  if (row % 5 && c.module == insertClap) {
+    const int p = parameter(col, row);
+    const int x = col / 2 * 17;
+    const auto* selected = clapParameter(c, row / 5, p);
+    gfxSetFgColor(col % 2 ? appSettings.colorScheme.textValue : appSettings.colorScheme.textLabel);
+    if (col % 2) {
+      gfxClearRect(x + 12, y(row), 2, 1);
+      if (p < c.clap.parameterCount) gfxPrintf(x + 12, y(row), "%02X", c.values[p]);
+    } else {
+      gfxClearRect(x, y(row), 12, 1);
+      const char* name = selected ? selected->name.c_str() :
+        p < c.clap.parameterCount ? c.clap.parameterNames[p] :
+        clapPluginAvailable[row / 5] && p == c.clap.parameterCount ? "Add param" : "---";
+      gfxPrintf(x, y(row), "%d %-10.10s", p + 1, name);
+    }
+    return;
+  }
   gfxSetFgColor(appSettings.colorScheme.textDefault);
   int x = col * 17;
   gfxClearRect(x, y(row), 17, 1);
@@ -143,21 +193,6 @@ static void field(int col, int row, CellState) {
   } else if (valid(col, row)) {
     int p = parameter(col, row);
     char label[16];
-    if (c.module == insertClap) {
-      const auto* selected = clapParameter(c, row / 5, p);
-      snprintf(label, sizeof(label), "%.15s", selected ? selected->name.c_str() :
-               (p < c.clap.parameterCount ? c.clap.parameterNames[p] :
-                (clapPluginAvailable[row / 5] ? "Select" : "---")));
-      gfxSetFgColor(appSettings.colorScheme.textLabel);
-      gfxPrintf(x, y(row), "%d %-8s", p + 1, label);
-      gfxSetFgColor(appSettings.colorScheme.textValue);
-      if (selected) {
-        const double value = selected->min_value +
-          (selected->max_value - selected->min_value) * c.values[p] / 255.0;
-        gfxPrintf(x + 12, y(row), "%.4g", value);
-      }
-      return;
-    }
     snprintf(label, sizeof(label), "%s", insertDescriptor(c.module).parameters[p].label);
     if (c.module == insertFormant && p == 0)
       snprintf(label, sizeof(label), "%s", c.values[0] ? "CUSTOM" : "MODE VOW");
@@ -177,6 +212,7 @@ static int edit(int col, int row, CellEditAction action) {
   auto& c = config(row);
   int handled = 0;
   if (row % 5 == 0) {
+    if (c.module == insertClap && col == 1) return 0;
     uint8_t v = col ? c.bypass : c.module;
     handled = edit8noLast(action, &v, 1, 0, col ? 1 : insertModuleCount - 1);
     if (handled) {
@@ -195,11 +231,11 @@ static int edit(int col, int row, CellEditAction action) {
     int p = parameter(col, row);
     uint8_t v = c.values[p];
     if (c.module == insertClap) {
-      if (!col) return 0;
+      if (!(col % 2)) return 0;
       refreshClapParameters(c, row / 5);
       const auto* selected = clapParameter(c, row / 5, p);
       if (!selected || selected->max_value <= selected->min_value ||
-          !edit8noLast(action, &v, 1, 0, 255)) return 0;
+          !edit8noLast(action, &v, 16, 0, 255)) return 0;
       insertEdit(&c, p, v);
       c.clap.parameterValues[p] = v / 255.0;
       handled = 1;
@@ -252,28 +288,74 @@ static void fullRedraw() {
   screenFullRedraw(&data);
 }
 static void selectClapPlugin(int index) {
+  if (index < 0) {
+    screenMessage(0, "%s", chipnomad::clap_host::installation_hint());
+    return;
+  }
+  index -= kClapEffectPickerBase;
   if (index < 0 || index >= (int)clapDescriptors.size()) return;
   auto& c = config(popupSlot * 5);
   const auto& descriptor = clapDescriptors[index];
+  insertSelect(&c, insertClap);
   std::memset(&c.clap, 0, sizeof(c.clap));
   std::snprintf(c.clap.pluginId, sizeof(c.clap.pluginId), "%s", descriptor.id.c_str());
   cachedPluginId[popupSlot].clear();
   projectModified = 1;
+  appPublishProjectEdit();
   screenSetup(&screenInsertFX, -1);
 }
 static void cancelClapPlugin() { screenSetup(&screenInsertFX, -1); }
-static void openClapPluginPicker(int slot) {
-  popupSlot = slot;
+static void selectClapNativePreset(int index) {
+  if (index < 0 || index >= (int)clapPresetPicker.presets.size()) return;
+  auto& c = config(popupSlot * 5);
+  std::string error;
+  if (!clapLoadNativePreset(clapPresetDescriptor, clapPresetPicker.presets[index], c.clap, error)) {
+    screenSetup(&screenInsertFX, -1);
+    screenMessage(MESSAGE_TIME_ERROR, "%s", error.c_str());
+    return;
+  }
+  for (int slot = 0; slot < c.clap.parameterCount; ++slot)
+    c.values[slot] = (uint8_t)std::clamp(c.clap.parameterValues[slot] * 255.0 + 0.5, 0.0, 255.0);
+  cachedPluginId[popupSlot].clear();
+  projectModified = 1;
+  appPublishProjectEdit();
+  screenSetup(&screenInsertFX, -1);
+}
+static void openClapNativePresets(int chainSlot) {
+  auto& c = config(chainSlot * 5);
+  for (const auto& descriptor : chipnomad::clap_host::scan()) {
+    if (descriptor.id != c.clap.pluginId || !descriptor.audio_effect) continue;
+    std::string error;
+    auto plugin = chipnomad::clap_host::Plugin::open(descriptor.path, descriptor.id, &error);
+    if (!plugin || !clapPresetPicker.build(*plugin, error)) {
+      screenMessage(MESSAGE_TIME_ERROR, "%s", error.empty() ? "No CLAP presets found" : error.c_str());
+      return;
+    }
+    popupSlot = chainSlot;
+    clapPresetDescriptor = descriptor;
+    selectionPopupSetup("CLAP PRESETS", clapPresetPicker.items.data(), (int)clapPresetPicker.items.size(),
+      -1, selectClapNativePreset, cancelClapPlugin, false, nullptr, false, true);
+    screenSetup(&screenSelectionPopup, 0);
+    if (!error.empty()) screenMessage(MESSAGE_TIME_ERROR, "%s", error.c_str());
+    return;
+  }
+  screenMessage(MESSAGE_TIME_ERROR, "Choose an available CLAP plugin first");
+}
+static void refreshClapEffectItems() {
   clapDescriptors.clear();
   clapPluginItems.clear();
   for (const auto& descriptor : chipnomad::clap_host::scan())
     if (descriptor.audio_effect) clapDescriptors.push_back(descriptor);
   for (int i = 0; i < (int)clapDescriptors.size(); ++i)
-    clapPluginItems.push_back({clapDescriptors[i].name.c_str(), i, nullptr, 0, nullptr});
+    clapPluginItems.push_back({clapDescriptors[i].name.c_str(),
+      kClapEffectPickerBase + i, nullptr, 0, nullptr});
+}
+static void openClapPluginPicker(int slot) {
+  popupSlot = slot;
+  refreshClapEffectItems();
   if (clapPluginItems.empty()) {
-    screenMessage(MESSAGE_TIME_ERROR, "No CLAP effects found");
-    screenSetup(&screenInsertFX, -1);
-    return;
+    const char* hint = chipnomad::clap_host::installation_hint();
+    clapPluginItems.push_back({hint, -1, nullptr, 0, hint});
   }
   selectionPopupSetup("CLAP EFFECT", clapPluginItems.data(), (int)clapPluginItems.size(),
                       -1, selectClapPlugin, cancelClapPlugin, true);
@@ -287,6 +369,7 @@ static int selectedClapParameterIndex(const InsertConfig& c, int slot) {
 }
 static void selectClapParameter(int index) {
   auto& c = config(popupSlot * 5);
+  lastClapParameterSelections[c.clap.pluginId] = index;
   if (parameterPopupSlot < 0 || parameterPopupSlot > c.clap.parameterCount) return;
   if (index < 0) {
     if (parameterPopupSlot >= c.clap.parameterCount) return;
@@ -326,9 +409,13 @@ static void selectClapParameter(int index) {
     if (parameterPopupSlot == c.clap.parameterCount) ++c.clap.parameterCount;
   }
   projectModified = 1;
+  appPublishProjectEdit();
   screenSetup(&screenInsertFX, -1);
 }
-static void cancelClapParameter() { screenSetup(&screenInsertFX, -1); }
+static void cancelClapParameter() {
+  lastClapParameterSelections[config(popupSlot * 5).clap.pluginId] = selectionPopupCurrentValue();
+  screenSetup(&screenInsertFX, -1);
+}
 static void openClapParameterPicker(int chainSlot, int slot) {
   const auto& c = config(chainSlot * 5);
   refreshClapParameters(c, chainSlot);
@@ -336,20 +423,26 @@ static void openClapParameterPicker(int chainSlot, int slot) {
       slot > c.clap.parameterCount || slot >= CLAP_SELECTED_PARAMETER_COUNT) return;
   popupSlot = chainSlot;
   parameterPopupSlot = slot;
-  clapParameterItems.clear();
-  clapParameterItems.push_back({"<None>", -1, nullptr, 0, nullptr});
-  for (int i = 0; i < (int)clapParameters[chainSlot].size(); ++i) {
-    const auto& parameter = clapParameters[chainSlot][i];
-    if (parameter.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY)) continue;
-    clapParameterItems.push_back({parameter.name.c_str(), i, nullptr, 0, nullptr});
-  }
-  selectionPopupSetup("CLAP PARAMETER", clapParameterItems.data(),
-                      (int)clapParameterItems.size(),
-                      selectedClapParameterIndex(c, slot),
-                      selectClapParameter, cancelClapParameter, true);
+  clapParameterPicker.build(clapParameters[chainSlot]);
+  int initial = selectedClapParameterIndex(c, slot);
+  const auto previous = lastClapParameterSelections.find(c.clap.pluginId);
+  if (slot == c.clap.parameterCount && previous != lastClapParameterSelections.end())
+    initial = previous->second;
+  selectionPopupSetup("CLAP MODULE / PARAMETER", clapParameterPicker.items.data(),
+                      (int)clapParameterPicker.items.size(),
+                      initial,
+                      selectClapParameter, cancelClapParameter, false, nullptr, false, true);
   screenSetup(&screenSelectionPopup, 0);
 }
 static void selected(int module) {
+  if (module < 0) {
+    screenMessage(0, "%s", chipnomad::clap_host::installation_hint());
+    return;
+  }
+  if (module >= kClapEffectPickerBase) {
+    selectClapPlugin(module);
+    return;
+  }
   auto& c = config(popupSlot * 5);
   insertSelect(&c, module);
   projectModified = 1;
@@ -400,10 +493,7 @@ static const SelectionItem texture[] = {
   {"Beads", insertBeads, nullptr, 0, nullptr},
   {"Vowel Filter", insertFormant, nullptr, 0, nullptr},
 };
-static const SelectionItem clap[] = {
-  {"CLAP effect", insertClap, nullptr, 0, nullptr},
-};
-static const SelectionItem insertCategories[] = {
+static SelectionItem insertCategories[] = {
   {"OFF", insertOff, nullptr, 0, nullptr},
   {"Mix", -1, mix, (int)(sizeof(mix) / sizeof(mix[0])), nullptr},
   {"Character", -1, character, (int)(sizeof(character) / sizeof(character[0])), nullptr},
@@ -412,13 +502,33 @@ static const SelectionItem insertCategories[] = {
   {"Reverb", -1, reverb, (int)(sizeof(reverb) / sizeof(reverb[0])), nullptr},
   {"Delay", -1, delay, (int)(sizeof(delay) / sizeof(delay[0])), nullptr},
   {"Texture", -1, texture, (int)(sizeof(texture) / sizeof(texture[0])), nullptr},
-  {"CLAP", -1, clap, (int)(sizeof(clap) / sizeof(clap[0])), nullptr},
+  {"CLAP", -1, nullptr, 0, nullptr},
 };
+
+static void refreshInsertCategories() {
+  refreshClapEffectItems();
+  auto& category = insertCategories[sizeof(insertCategories) / sizeof(insertCategories[0]) - 1];
+  category.children = clapPluginItems.data();
+  category.childCount = (int)clapPluginItems.size();
+  category.helper = clapPluginItems.empty() ? chipnomad::clap_host::installation_hint() : nullptr;
+}
+
+static int selectedInsertPickerValue(const InsertConfig& c) {
+  if (c.module != insertClap) return c.module;
+  for (int i = 0; i < (int)clapDescriptors.size(); ++i)
+    if (!strcmp(c.clap.pluginId, clapDescriptors[i].id.c_str()))
+      return kClapEffectPickerBase + i;
+  return -1;
+}
 
 static int cycleInsertModule(int module, int direction) {
   int modules[insertModuleCount];
   int count = 0;
   for (const auto& category : insertCategories) {
+    if (category.label && !strcmp(category.label, "CLAP")) {
+      modules[count++] = insertClap;
+      continue;
+    }
     if (category.value >= 0)
       modules[count++] = category.value;
     for (int child = 0; child < category.childCount; ++child)
@@ -432,6 +542,15 @@ static int cycleInsertModule(int module, int direction) {
   return modules[0];
 }
 static int onInput(int down, int keys, int taps) {
+  if (data.cursorRow % 5 == 0 && data.cursorCol == 1 &&
+      config(data.cursorRow).module == insertClap) {
+    auto input = popupEditInput(down, keys, &presetButtonDown);
+    if (input == PopupEditInput::hold) return 1;
+    if (input == PopupEditInput::open) {
+      openClapNativePresets(data.cursorRow / 5);
+      return 1;
+    }
+  }
   if (down && keys == keyEdit && taps == 2 && data.cursorRow % 5 &&
       parameter(data.cursorCol, data.cursorRow) == 0) {
     const auto& c = config(data.cursorRow);
@@ -441,10 +560,28 @@ static int onInput(int down, int keys, int taps) {
       return 1;
     }
   }
-  if (data.cursorRow % 5 && data.cursorCol == 0 &&
+  if (data.cursorRow % 5 && !(data.cursorCol % 2) &&
       config(data.cursorRow).module == insertClap) {
     auto input = popupEditInput(down, keys, &parameterButtonDown);
     if (input == PopupEditInput::hold) return 1;
+    if (input == PopupEditInput::cycle) {
+      auto& c = config(data.cursorRow);
+      const int chainSlot = data.cursorRow / 5;
+      refreshClapParameters(c, chainSlot);
+      const int slot = parameter(data.cursorCol, data.cursorRow);
+      if (slot >= c.clap.parameterCount || !clapPluginAvailable[chainSlot]) return 1;
+      std::vector<uint32_t> excluded(c.clap.parameterIds,
+        c.clap.parameterIds + c.clap.parameterCount);
+      const int next = chipnomad::clap_host::adjacent_parameter_index(
+        clapParameters[chainSlot], c.clap.parameterIds[slot],
+        (keys & keyLeft) ? -1 : 1, excluded);
+      if (next >= 0) {
+        popupSlot = chainSlot;
+        parameterPopupSlot = slot;
+        selectClapParameter(next);
+      }
+      return 1;
+    }
     if (input == PopupEditInput::open) {
       openClapParameterPicker(data.cursorRow / 5, parameter(data.cursorCol, data.cursorRow));
       return 1;
@@ -467,13 +604,14 @@ static int onInput(int down, int keys, int taps) {
     }
     if (input == PopupEditInput::open) {
       popupSlot = data.cursorRow / 5;
+      refreshInsertCategories();
       screenMessage(0, "");
       char popupTitle[32];
       snprintf(popupTitle, sizeof(popupTitle), "INSERT MODULE CPU %03d%%",
                audioManager.getCpuLoadPercent());
       selectionPopupSetup(popupTitle, insertCategories,
                           (int)(sizeof(insertCategories) / sizeof(insertCategories[0])),
-                          config(data.cursorRow).module,
+                          selectedInsertPickerValue(config(data.cursorRow)),
                           selected, cancelled, true);
       screenSetup(&screenSelectionPopup, 0);
       return 1;
@@ -502,7 +640,7 @@ static int onInput(int down, int keys, int taps) {
 }
 static void init() {}
 static void setup(int) {
-  moduleButtonDown = 0;
+  moduleButtonDown = parameterButtonDown = presetButtonDown = 0;
   displayedCpuLoad = -1;
   if (!master && *pSongTrack >= chipnomadState->project.tracksCount) *pSongTrack = 0;
 }

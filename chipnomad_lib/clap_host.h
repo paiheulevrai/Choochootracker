@@ -20,6 +20,7 @@ struct Descriptor {
 // Recursively scan standard locations and CLAP_PATH; invalid plugins are skipped.
 // Call scan/open/destruction on the main thread, never concurrently with each other.
 std::vector<Descriptor> scan();
+const char *installation_hint();
 
 struct Parameter {
     uint32_t id, flags;
@@ -27,6 +28,15 @@ struct Parameter {
     double min_value, max_value, default_value, value;
     bool value_available;
 };
+
+struct Preset {
+    std::string name, group, location, load_key;
+    uint32_t location_kind = 0;
+};
+
+// Cycle editable parameters in plugin order, skipping IDs already assigned.
+int adjacent_parameter_index(const std::vector<Parameter>& parameters, uint32_t current,
+                             int direction, const std::vector<uint32_t>& excluded);
 
 struct Event {
     enum class Type { note_on, note_off, parameter };
@@ -37,12 +47,13 @@ struct Event {
     double value = 0; // parameter's plain value
 };
 
-// One stereo output and at most one stereo input; plugins with other audio
-// layouts are rejected. Notes use the first compatible input note port.
+// The main input/output buses are mono or stereo; up to eight buses per
+// direction are supported. Auxiliary inputs receive silence and auxiliary
+// outputs are discarded. Notes use the first compatible input note port.
 // All methods except start/stop/process are main-thread only. start/stop/process
 // are audio-thread only and must not run concurrently with each other or with
 // destruction, activation, deactivation, or state loading. Call stop before
-// deactivate/destruction; deactivate before loading state. No host extensions,
+// deactivate/destruction; deactivate before loading state or a preset. No host extensions except preset-load,
 // plugin GUI, plugin output events, or transport are supported.
 class Plugin {
 public:
@@ -55,6 +66,10 @@ public:
     std::vector<Parameter> parameters() const;
     bool save_state(std::vector<uint8_t> &bytes) const;
     bool load_state(const std::vector<uint8_t> &bytes);
+    // Discover only on explicit browser opening, never in the audio callback.
+    // Unsupported extensions and discovery/load failures are reported in error.
+    std::vector<Preset> presets(std::string &error) const;
+    bool load_preset(const Preset &preset, std::string &error);
 
     // max_events is preallocated; min_frames is 1. No processing allocation
     // occurs in the host. A failed activation leaves the plugin deactivated.

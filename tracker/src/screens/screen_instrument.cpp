@@ -17,7 +17,9 @@
 #include "selection_popup.h"
 #include "simple_chip_presets.h"
 #include "audio_manager.h"
+#include "app.h"
 #include "edit_history.h"
+#include "clap_host.h"
 #include "synth/instrument_eq.h"
 #include "screen_audio_input.h"
 #include "audio_input_manager.h"
@@ -31,6 +33,8 @@
 #include <math.h>
 #include <chrono>
 #include <initializer_list>
+#include <string>
+#include <vector>
 
 extern const AppScreen screenInstrumentPool;
 
@@ -71,7 +75,6 @@ static SelectionItem instrumentTypeSynth[] = {
   {NULL, (int)InstrumentType::PlaitsAlt, NULL, 0},
   {NULL, (int)InstrumentType::MME, NULL, 0},
   {"Fatty", (int)InstrumentType::Bass808, NULL, 0},
-  {NULL, (int)InstrumentType::Clap, NULL, 0},
 };
 static SelectionItem instrumentTypeDrums[] = {
   {NULL, (int)InstrumentType::DrumSynth, NULL, 0},
@@ -98,14 +101,41 @@ static SelectionItem instrumentTypeUtility[] = {
   {NULL, (int)InstrumentType::AudioIn, NULL, 0},
   {NULL, (int)InstrumentType::Layer, NULL, 0},
 };
-static const SelectionItem instrumentTypeCategories[] = {
-  {"CHIP", -1, instrumentTypeChip, 7},
-  {"DRUMS", -1, instrumentTypeDrums, sizeof(instrumentTypeDrums) / sizeof(instrumentTypeDrums[0])},
-  {"SAMPLE", -1, instrumentTypeSample, 4},
-  {"SYNTH", -1, instrumentTypeSynth, sizeof(instrumentTypeSynth) / sizeof(instrumentTypeSynth[0])},
-  {"UTILITY", -1, instrumentTypeUtility, 3},
-  {"FM", -1, instrumentTypeFM, sizeof(instrumentTypeFM) / sizeof(instrumentTypeFM[0])},
-};
+static constexpr int kClapInstrumentPickerBase = 0x10000;
+static std::vector<chipnomad::clap_host::Descriptor> clapInstrumentDescriptors;
+static std::vector<SelectionItem> clapInstrumentItems;
+static std::vector<SelectionItem> instrumentTypeCategories;
+
+static void refreshInstrumentTypeCategories() {
+  clapInstrumentDescriptors.clear();
+  clapInstrumentItems.clear();
+  for (const auto& descriptor : chipnomad::clap_host::scan())
+    if (descriptor.instrument) clapInstrumentDescriptors.push_back(descriptor);
+  for (int i = 0; i < (int)clapInstrumentDescriptors.size(); ++i)
+    clapInstrumentItems.push_back({clapInstrumentDescriptors[i].name.c_str(),
+      kClapInstrumentPickerBase + i, nullptr, 0, nullptr});
+
+  instrumentTypeCategories = {
+    {"CHIP", -1, instrumentTypeChip, 7},
+    {"DRUMS", -1, instrumentTypeDrums, (int)(sizeof(instrumentTypeDrums) / sizeof(instrumentTypeDrums[0]))},
+    {"SAMPLE", -1, instrumentTypeSample, 4},
+    {"SYNTH", -1, instrumentTypeSynth, (int)(sizeof(instrumentTypeSynth) / sizeof(instrumentTypeSynth[0]))},
+    {"UTILITY", -1, instrumentTypeUtility, 3},
+    {"FM", -1, instrumentTypeFM, (int)(sizeof(instrumentTypeFM) / sizeof(instrumentTypeFM[0]))},
+  };
+  instrumentTypeCategories.push_back({"CLAP", -1, clapInstrumentItems.data(),
+    (int)clapInstrumentItems.size(),
+    clapInstrumentItems.empty() ? chipnomad::clap_host::installation_hint() : nullptr});
+}
+
+static int selectedInstrumentTypePickerValue() {
+  const Instrument& instrument = chipnomadState->project.instruments[cInstrument];
+  if (instrument.type != InstrumentType::Clap) return (int)instrument.type;
+  for (int i = 0; i < (int)clapInstrumentDescriptors.size(); ++i)
+    if (!strcmp(instrument.chip.clap.pluginId, clapInstrumentDescriptors[i].id.c_str()))
+      return kClapInstrumentPickerBase + i;
+  return -1;
+}
 
 static int editInstrumentType(CellEditAction action, InstrumentType* type) {
   action = convertMultiAction(action);
@@ -114,9 +144,11 @@ static int editInstrumentType(CellEditAction action, InstrumentType* type) {
   int direction = (action == CellEditAction::increase || action == CellEditAction::increaseBig) ? 1 :
                   (action == CellEditAction::decrease || action == CellEditAction::decreaseBig) ? -1 : 0;
   if (!direction) return 0;
+  if (instrumentTypeCategories.empty()) refreshInstrumentTypeCategories();
   int count = 0;
   int current = -1;
   for (const SelectionItem& category : instrumentTypeCategories) {
+    if (category.label && !strcmp(category.label, "CLAP")) continue;
     for (int i = 0; i < category.childCount; ++i) {
       if (category.children[i].value == (int)*type) current = count;
       ++count;
@@ -126,6 +158,7 @@ static int editInstrumentType(CellEditAction action, InstrumentType* type) {
 
   int target = current < 0 ? (direction > 0 ? 0 : count - 1) : (current + direction + count) % count;
   for (const SelectionItem& category : instrumentTypeCategories) {
+    if (category.label && !strcmp(category.label, "CLAP")) continue;
     for (int i = 0; i < category.childCount; ++i) {
       if (target-- == 0) {
         *type = (InstrumentType)category.children[i].value;
@@ -257,11 +290,18 @@ static bool instrumentReferencedByLayer(int slot) {
   return false;
 }
 
-static void setInstrumentType(InstrumentType newType) {
+static void setInstrumentType(InstrumentType newType, const char* clapPluginId = nullptr) {
   EditHistoryScope history("Instrument engine");
   Instrument* instrument = &chipnomadState->project.instruments[cInstrument];
   InstrumentType oldType = instrument->type;
   if (oldType == newType) {
+    if (clapPluginId && strcmp(instrument->chip.clap.pluginId, clapPluginId)) {
+      if (!editHistoryCaptureInstrument(cInstrument)) return;
+      std::snprintf(instrument->chip.clap.pluginId, sizeof(instrument->chip.clap.pluginId),
+        "%s", clapPluginId);
+      projectModified = 1;
+      appPublishProjectEdit();
+    }
     screenSetup(&screenInstrument, cInstrument);
     return;
   }
@@ -281,6 +321,9 @@ static void setInstrumentType(InstrumentType newType) {
   getInstrumentFunctions(oldType).free(instrument);
   instrument->type = newType;
   getInstrumentFunctions(newType).init(instrument);
+  if (clapPluginId && newType == InstrumentType::Clap)
+    std::snprintf(instrument->chip.clap.pluginId, sizeof(instrument->chip.clap.pluginId),
+      "%s", clapPluginId);
   const int adjustedModulations = instrumentTransferModulations(&previous, instrument);
   if (adjustedModulations)
     screenMessage(MESSAGE_TIME, "%d modulation target(s) adjusted", adjustedModulations);
@@ -301,10 +344,21 @@ static void setInstrumentType(InstrumentType newType) {
   ScreenData* screen = instrumentScreen();
   screen->cursorRow = screen->cursorCol = screen->topRow = 0;
   projectModified = 1;
+  appPublishProjectEdit();
   screenSetup(&screenInstrument, cInstrument);
 }
 
 static void selectInstrumentType(int value) {
+  if (value < 0) {
+    screenMessage(0, "%s", chipnomad::clap_host::installation_hint());
+    return;
+  }
+  if (value >= kClapInstrumentPickerBase) {
+    const int index = value - kClapInstrumentPickerBase;
+    if (index < 0 || index >= (int)clapInstrumentDescriptors.size()) return;
+    setInstrumentType(InstrumentType::Clap, clapInstrumentDescriptors[index].id.c_str());
+    return;
+  }
   setInstrumentType((InstrumentType)value);
 }
 
@@ -323,9 +377,10 @@ static int instrumentTypePopupInput(int isKeyDown, int keys, ScreenData* screen)
     return 0;
   }
   if (input == PopupEditInput::open) {
-    selectionPopupSetup("INSTRUMENT TYPE", instrumentTypeCategories,
-      sizeof(instrumentTypeCategories) / sizeof(instrumentTypeCategories[0]),
-      (int)chipnomadState->project.instruments[cInstrument].type,
+    refreshInstrumentTypeCategories();
+    selectionPopupSetup("INSTRUMENT TYPE", instrumentTypeCategories.data(),
+      (int)instrumentTypeCategories.size(),
+      selectedInstrumentTypePickerValue(),
       selectInstrumentType, cancelInstrumentTypeSelection);
     screenSetup(&screenSelectionPopup, 0);
     return 1;
@@ -1004,9 +1059,8 @@ static void drawEnvelopePreviewSegment(Bitmap* bitmap, int x0, float start, int 
   }
 }
 
-void instrumentCommonDrawEnvelopePreview(uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release, uint8_t shape) {
+void instrumentCommonDrawEnvelopePreview(uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release, uint8_t shape, int rows) {
   const int columns = 17;
-  const int rows = 3;
   if (envelopePreviewBitmap && (envelopePreviewBitmap->widthPixels != columns * gfxGetCharWidth() ||
       envelopePreviewBitmap->heightPixels != rows * gfxGetCharHeight())) {
     gfxBitmapFree(envelopePreviewBitmap);
@@ -1086,6 +1140,7 @@ void instrumentCommonDrawLivePreview(void) {
   gfxClearRect(0, 16, 32, 3);
   gfxSetFgColor(appSettings.colorScheme.textInfo);
   gfxDrawBitmap(livePreviewBitmap, 0, 16);
+  if (type == InstrumentType::Clap) instrumentClapDrawEnvelopePreview();
   Instrument* instrument = &chipnomadState->project.instruments[cInstrument];
   InstrumentVoicePostSettings* post = voicePostSettings(instrument, instrument->type);
   if (post && instrument->type != InstrumentType::DrumSynth && instrument->type != InstrumentType::Sintered &&

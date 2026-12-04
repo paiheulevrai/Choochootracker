@@ -1,10 +1,14 @@
 #include "doctest.h"
 
 #include "project.h"
+#include "clap_host.h"
+#include "clap_preset_picker.h"
+#include "external/clap/include/clap/ext/params.h"
 
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <filesystem>
 
 TEST_CASE("CLAP instrument and insert configuration survives project save/load") {
   fillFXNames();
@@ -23,6 +27,69 @@ TEST_CASE("CLAP instrument and insert configuration survives project save/load")
   instrument.parameterIds[0] = 1234;
   std::strcpy(instrument.parameterNames[0], "Cutoff");
   instrument.parameterValues[0] = 0.375;
+  for (int slot = 1; slot < CLAP_INSTRUMENT_PARAMETER_COUNT; ++slot) {
+    instrument.parameterIds[slot] = 1234 + slot;
+    std::snprintf(instrument.parameterNames[slot], sizeof(instrument.parameterNames[slot]),
+      "Parameter %d", slot + 1);
+    instrument.parameterValues[slot] = slot / 12.0;
+  }
+  instrument.parameterCount = CLAP_INSTRUMENT_PARAMETER_COUNT;
+  instrument.modulatableParameterMask = (1u << CLAP_INSTRUMENT_PARAMETER_COUNT) - 1;
+  saved->phrases[0].rows[0].fx[0].command = fxCLP16;
+  saved->phrases[0].rows[0].fx[0].value = 203;
+  const int extraDestination = getInstrumentFunctions(InstrumentType::Clap).modDestinationsCount +
+    1 + clapParameterModDestination(11);
+  saved->instruments[0].modulation[0].destination = extraDestination;
+  FXId extraFX = fxCLP1;
+  int extraBase = 0, extraRange = 0;
+  InstrumentMotionValue extraValue;
+  REQUIRE(instrumentMotionDestination(&saved->instruments[0], extraDestination,
+    &extraFX, &extraBase, &extraRange, &extraValue));
+  CHECK(extraFX == fxCLP16);
+  CHECK(extraBase == 234);
+  CHECK(extraRange == 255);
+  CHECK(instrumentFXAvailableForInstrument(&saved->instruments[0], fxCLP16));
+  instrument.adsrParameterMask = 0x05;
+  instrument.modulatableAdsrMask = 0x05;
+  instrument.adsrParameterMappingVersion = 1;
+  instrument.adsrParameterIds[0] = 5678;
+  instrument.adsrParameterValues[0] = 0.5;
+  instrument.adsrParameterIds[2] = 8765;
+  instrument.adsrParameterValues[2] = 0.75;
+  const int clapParameterDestination =
+    getInstrumentFunctions(InstrumentType::Clap).modDestinationsCount + 1 +
+    genericModFirstClapParameter;
+  CHECK(instrumentModDestinationMax(InstrumentType::Clap) >= clapParameterDestination);
+  CHECK(instrumentModDestinationAvailable(&saved->instruments[0], clapParameterDestination));
+  CHECK(std::strcmp(instrumentModDestinationNameForInstrument(
+    &saved->instruments[0], clapParameterDestination), "Cutoff") == 0);
+  FXId clapParameterFX = fxCLP1;
+  int clapParameterBase = 0, clapParameterRange = 0;
+  InstrumentMotionValue clapParameterValue;
+  REQUIRE(instrumentMotionDestination(&saved->instruments[0],
+    clapParameterDestination, &clapParameterFX, &clapParameterBase,
+    &clapParameterRange, &clapParameterValue));
+  CHECK(clapParameterFX == fxCLP1);
+  CHECK(clapParameterBase == 96);
+  CHECK(clapParameterRange == 255);
+  CHECK(clapParameterValue == InstrumentMotionValue::raw);
+  const int clapAttackDestination =
+    getInstrumentFunctions(InstrumentType::Clap).modDestinationsCount + 1 +
+    genericModFirstClapADSR;
+  CHECK(instrumentModDestinationMax(InstrumentType::Clap) >= clapAttackDestination);
+  CHECK(instrumentModDestinationAvailable(&saved->instruments[0], clapAttackDestination));
+  CHECK(std::strcmp(instrumentModDestinationNameForInstrument(
+    &saved->instruments[0], clapAttackDestination), "Attack") == 0);
+  FXId clapAttackFX = fxCLP9;
+  int clapAttackBase = 0, clapAttackRange = 0;
+  InstrumentMotionValue clapAttackValue;
+  REQUIRE(instrumentMotionDestination(&saved->instruments[0], clapAttackDestination,
+    &clapAttackFX, &clapAttackBase, &clapAttackRange, &clapAttackValue));
+  CHECK(clapAttackFX == fxCLP9);
+  CHECK(clapAttackBase == 128);
+  CHECK(clapAttackRange == 255);
+  CHECK(instrumentFXAvailableForInstrument(&saved->instruments[0], fxCLP9));
+  CHECK_FALSE(instrumentFXAvailableForInstrument(&saved->instruments[0], fxCLP10));
   instrument.stateSize = 4;
   const uint8_t instrumentState[] = {0, 0x7f, 0x80, 0xff};
   REQUIRE(clapStateStore(instrumentState, sizeof(instrumentState), &instrument.stateHandle));
@@ -46,10 +113,26 @@ TEST_CASE("CLAP instrument and insert configuration survives project save/load")
 
   const auto& restoredInstrument = loaded->instruments[0].chip.clap;
   CHECK(std::strcmp(restoredInstrument.pluginId, "org.example.clap-instrument") == 0);
-  REQUIRE(restoredInstrument.parameterCount == 1);
+  REQUIRE(restoredInstrument.parameterCount == CLAP_INSTRUMENT_PARAMETER_COUNT);
   CHECK(restoredInstrument.parameterIds[0] == 1234);
   CHECK(std::strcmp(restoredInstrument.parameterNames[0], "Cutoff") == 0);
   CHECK(restoredInstrument.parameterValues[0] == doctest::Approx(0.375));
+  for (int slot = 1; slot < CLAP_INSTRUMENT_PARAMETER_COUNT; ++slot) {
+    CHECK(restoredInstrument.parameterIds[slot] == instrument.parameterIds[slot]);
+    CHECK(std::strcmp(restoredInstrument.parameterNames[slot], instrument.parameterNames[slot]) == 0);
+    CHECK(restoredInstrument.parameterValues[slot] == doctest::Approx(instrument.parameterValues[slot]));
+  }
+  CHECK(loaded->phrases[0].rows[0].fx[0].command == fxCLP16);
+  CHECK(loaded->phrases[0].rows[0].fx[0].value == 203);
+  CHECK(loaded->instruments[0].modulation[0].destination == extraDestination);
+  CHECK(restoredInstrument.adsrParameterMask == 0x05);
+  CHECK(restoredInstrument.modulatableParameterMask == instrument.modulatableParameterMask);
+  CHECK(restoredInstrument.modulatableAdsrMask == 0x05);
+  CHECK(restoredInstrument.adsrParameterMappingVersion == 1);
+  CHECK(restoredInstrument.adsrParameterIds[0] == 5678);
+  CHECK(restoredInstrument.adsrParameterValues[0] == doctest::Approx(0.5));
+  CHECK(restoredInstrument.adsrParameterIds[2] == 8765);
+  CHECK(restoredInstrument.adsrParameterValues[2] == doctest::Approx(0.75));
   CHECK(restoredInstrument.stateSize == 4);
   uint8_t restoredInstrumentState[4] = {};
   REQUIRE(clapStateCopy(restoredInstrument.stateHandle, restoredInstrumentState,
@@ -69,7 +152,167 @@ TEST_CASE("CLAP instrument and insert configuration survives project save/load")
                         restoredInsert.clap.stateSize));
   CHECK(std::memcmp(restoredInsertState, insertState, 2) == 0);
 
+  const char* presetPath = "build/tests/clap-selected-parameters.cni";
+  REQUIRE(instrumentSave(saved.get(), presetPath, 0) == 0);
+  REQUIRE(instrumentLoad(loaded.get(), presetPath, 1) == 0);
+  const auto& preset = loaded->instruments[1].chip.clap;
+  CHECK(std::strcmp(preset.pluginId, instrument.pluginId) == 0);
+  REQUIRE(preset.parameterCount == CLAP_INSTRUMENT_PARAMETER_COUNT);
+  for (int slot = 0; slot < preset.parameterCount; ++slot) {
+    CHECK(preset.parameterIds[slot] == instrument.parameterIds[slot]);
+    CHECK(std::strcmp(preset.parameterNames[slot], instrument.parameterNames[slot]) == 0);
+    CHECK(preset.parameterValues[slot] == doctest::Approx(instrument.parameterValues[slot]));
+  }
+  CHECK(preset.adsrParameterMask == instrument.adsrParameterMask);
+  CHECK(preset.adsrParameterIds[0] == instrument.adsrParameterIds[0]);
+  CHECK(preset.adsrParameterValues[0] == doctest::Approx(instrument.adsrParameterValues[0]));
+  CHECK(preset.modulatableParameterMask == instrument.modulatableParameterMask);
+  CHECK(preset.modulatableAdsrMask == instrument.modulatableAdsrMask);
+  uint8_t presetState[4]{};
+  REQUIRE(clapStateCopy(preset.stateHandle, presetState, preset.stateSize));
+  CHECK(std::memcmp(presetState, instrumentState, 4) == 0);
+  std::remove(presetPath);
   std::remove(path);
+  projectFree(saved.get());
+  projectFree(loaded.get());
+}
+
+TEST_CASE("CLAP parameter cycling skips unavailable and assigned parameters in both directions") {
+  using chipnomad::clap_host::Parameter;
+  using chipnomad::clap_host::adjacent_parameter_index;
+  std::vector<Parameter> parameters(6);
+  for (int i = 0; i < (int)parameters.size(); ++i) {
+    parameters[i].id = 100 + i;
+    parameters[i].max_value = 1;
+  }
+  parameters[1].flags = CLAP_PARAM_IS_HIDDEN;
+  parameters[2].flags = CLAP_PARAM_IS_READONLY;
+  const std::vector<uint32_t> assigned = {100, 104};
+  CHECK(adjacent_parameter_index(parameters, 100, 1, assigned) == 3);
+  CHECK(adjacent_parameter_index(parameters, 100, -1, assigned) == 5);
+  CHECK(adjacent_parameter_index(parameters, 105, 1, {105, 104}) == 0);
+  parameters[3].max_value = parameters[3].min_value;
+  CHECK(adjacent_parameter_index(parameters, 100, 1, assigned) == 5);
+  CHECK(adjacent_parameter_index(parameters, 100, 1, {100, 104, 105}) == -1);
+  CHECK(adjacent_parameter_index(parameters, 999, 1, assigned) == -1);
+}
+
+TEST_CASE("CLAP native presets discover containers and files, filter plugin IDs and preserve mapped controls") {
+  namespace fs = std::filesystem;
+  const auto fixturePath = fs::u8path(CLAP_TEST_PLUGIN_PATH);
+  const auto directory = fixturePath.parent_path() / "clap-presets";
+  fs::create_directories(directory);
+  const auto bankPath = directory / "bank.CcTp";
+  const auto ignoredPath = directory / "ignored.txt";
+  for (const auto& path : {bankPath, ignoredPath}) {
+    FILE* file = std::fopen(path.string().c_str(), "wb");
+    REQUIRE(file != nullptr);
+    std::fputs("fixture", file);
+    std::fclose(file);
+  }
+  chipnomad::clap_host::Descriptor descriptor;
+  descriptor.path = fixturePath.u8string();
+  descriptor.id = "org.choochootracker.preset-test";
+  std::string error;
+  auto plugin = chipnomad::clap_host::Plugin::open(descriptor.path, descriptor.id, &error);
+  INFO(error);
+  REQUIRE(plugin != nullptr);
+  ClapPresetPicker picker;
+  REQUIRE(picker.build(*plugin, error));
+  CHECK(error.empty());
+  REQUIRE(picker.presets.size() == 2);
+  CHECK(picker.items.size() == 2);
+  CHECK(picker.presets[0].name == "Internal pad");
+  CHECK(picker.presets[0].location.empty());
+  CHECK(picker.presets[0].load_key == "internal");
+  CHECK(picker.presets[1].name == "Bank bass");
+  CHECK(fs::u8path(picker.presets[1].location).filename() == bankPath.filename());
+  CHECK(picker.presets[1].load_key == "bank-key");
+
+  ClapPluginConfig config{};
+  std::strcpy(config.pluginId, descriptor.id.c_str());
+  config.parameterCount = 1;
+  config.parameterIds[0] = 10;
+  std::strcpy(config.parameterNames[0], "Chosen cutoff");
+  config.adsrParameterMask = config.adsrParameterMappingVersion = 1;
+  config.adsrParameterIds[0] = 20;
+  REQUIRE(clapLoadNativePreset(descriptor, picker.presets[0], config, error));
+  CHECK(error.empty());
+  CHECK(config.parameterCount == 1);
+  CHECK(config.parameterIds[0] == 10);
+  CHECK(std::strcmp(config.parameterNames[0], "Chosen cutoff") == 0);
+  CHECK(config.parameterValues[0] == doctest::Approx(0.75));
+  CHECK(config.adsrParameterValues[0] == doctest::Approx(0.25));
+  CHECK(config.modulatableParameterMask == 1);
+  CHECK(config.modulatableAdsrMask == 1);
+  std::vector<uint8_t> bytes(config.stateSize);
+  REQUIRE(clapStateCopy(config.stateHandle, bytes.data(), config.stateSize));
+  REQUIRE(plugin->load_state(bytes));
+  CHECK(plugin->parameters()[0].value == doctest::Approx(0.75));
+
+  REQUIRE(clapLoadNativePreset(descriptor, picker.presets[1], config, error));
+  CHECK(config.parameterValues[0] == doctest::Approx(0.25));
+  CHECK(config.adsrParameterValues[0] == doctest::Approx(0.75));
+  const auto before = config;
+  auto invalid = picker.presets[0];
+  invalid.load_key = "bad";
+  CHECK_FALSE(clapLoadNativePreset(descriptor, invalid, config, error));
+  CHECK(error == "Fixture preset rejected");
+  CHECK(std::memcmp(&before, &config, sizeof(config)) == 0);
+  invalid.load_key = "unreadable";
+  CHECK_FALSE(clapLoadNativePreset(descriptor, invalid, config, error));
+  CHECK(error == "Cannot read selected CLAP preset parameters");
+  CHECK(std::memcmp(&before, &config, sizeof(config)) == 0);
+  invalid.load_key = "constant";
+  REQUIRE(clapLoadNativePreset(descriptor, invalid, config, error));
+  CHECK(error.empty());
+  CHECK(config.parameterValues[0] == 0.0);
+  CHECK(config.adsrParameterValues[0] == 0.0);
+  REQUIRE(plugin->activate(48000, 64));
+  CHECK_FALSE(plugin->load_preset(picker.presets[0], error));
+  CHECK(error.find("Deactivate") != std::string::npos);
+  plugin->deactivate();
+  fs::remove(bankPath);
+  fs::remove(ignoredPath);
+}
+
+TEST_CASE("CLAP preset states larger than 64 KiB survive project and instrument files") {
+  auto saved = std::make_unique<Project>();
+  auto loaded = std::make_unique<Project>();
+  projectInit(saved.get());
+  projectInit(loaded.get());
+  getInstrumentFunctions(InstrumentType::Clap).init(&saved->instruments[0]);
+  saved->chipsCount = saved->tracksCount = 1;
+  saved->chipType = ChipType::AY;
+  std::strcpy(saved->pitchTable.name, "CLAP state test");
+  auto& config = saved->instruments[0].chip.clap;
+  std::strcpy(config.pluginId, "org.example.large-clap-state");
+  config.adsrParameterMappingVersion = 1;
+  std::vector<uint8_t> bytes(205660);
+  for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = (uint8_t)(i * 17 + 3);
+  config.stateSize = (uint32_t)bytes.size();
+  REQUIRE(clapStateStore(bytes.data(), config.stateSize, &config.stateHandle));
+  auto& insert = saved->trackInserts[0][0];
+  insertSelect(&insert, insertClap);
+  insert.clap = config;
+  const char* projectPath = "build/tests/clap-large-state.cct";
+  const char* instrumentPath = "build/tests/clap-large-state.cni";
+  REQUIRE(projectSave(saved.get(), projectPath) == 0);
+  REQUIRE(instrumentSave(saved.get(), instrumentPath, 0) == 0);
+  REQUIRE(projectLoad(loaded.get(), projectPath) == 0);
+  REQUIRE(instrumentLoad(loaded.get(), instrumentPath, 1) == 0);
+  for (const auto* restored : {&loaded->instruments[0].chip.clap,
+       &loaded->instruments[1].chip.clap, &loaded->trackInserts[0][0].clap}) {
+    REQUIRE(restored->stateSize == bytes.size());
+    std::vector<uint8_t> actual(restored->stateSize);
+    REQUIRE(clapStateCopy(restored->stateHandle, actual.data(), restored->stateSize));
+    CHECK(actual == bytes);
+  }
+  uint32_t unchanged = config.stateHandle;
+  CHECK_FALSE(clapStateStore(bytes.data(), CLAP_STATE_CAPACITY + 1, &unchanged));
+  CHECK(unchanged == config.stateHandle);
+  std::remove(projectPath);
+  std::remove(instrumentPath);
   projectFree(saved.get());
   projectFree(loaded.get());
 }

@@ -184,6 +184,29 @@ static void openDestinationPopup(int modIndex) {
   for(int g=genericModFMBrightness;g<genericModTotalCount;++g)
     if(const auto* d=instrumentNativeModDestination(instrument->type,g))
       if(modulationSequenceDestinationAllowed(instrument,&instrument->modulation[modIndex],firstGeneric+g))engineDestinations[engineDestinationCount++]={d->name,firstGeneric+g,NULL,0};
+  if (instrument->type == InstrumentType::Clap) {
+    for (int slot = 0; slot < instrument->chip.clap.parameterCount &&
+         engineDestinationCount < (int)(sizeof(engineDestinations) / sizeof(engineDestinations[0])); ++slot) {
+      const int destination = firstGeneric + clapParameterModDestination(slot);
+      if (modulationSequenceDestinationAllowed(instrument,
+          &instrument->modulation[modIndex], destination))
+        engineDestinations[engineDestinationCount++] = {
+          instrumentModDestinationNameForInstrument(instrument, destination),
+          destination, NULL, 0
+        };
+    }
+    for (int slot = 0; slot < 4 &&
+         engineDestinationCount < (int)(sizeof(engineDestinations) / sizeof(engineDestinations[0])); ++slot) {
+      if (!(instrument->chip.clap.adsrParameterMask & (1u << slot))) continue;
+      const int destination = firstGeneric + genericModFirstClapADSR + slot;
+      if (modulationSequenceDestinationAllowed(instrument,
+          &instrument->modulation[modIndex], destination))
+        engineDestinations[engineDestinationCount++] = {
+          instrumentModDestinationNameForInstrument(instrument, destination),
+          destination, NULL, 0
+        };
+    }
+  }
   if (instrument->type != InstrumentType::Midi)
     engineDestinations[engineDestinationCount++] = {"PAN", firstGeneric + genericModInstrumentPan, NULL, 0};
   sendDestinations[0] = {"REVERB SEND", firstGeneric + genericModReverbSend, NULL, 0};

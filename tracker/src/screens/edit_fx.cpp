@@ -205,6 +205,8 @@ static const char* contextualFXHint(const FXCell* fx,int table,uint8_t instrumen
 }
 static bool isFXAvailable(FXId fx, uint8_t instrumentIdx, int isTable) {
   if (!insertFXAvailable(fx)) return false;
+  if (fx >= fxCLP1 && fx <= fxCLP16)
+    return instrumentFXAvailableInProject(&chipnomadState->project, instrumentIdx, fx);
   if(fx==fxFBR||(fx>=fxFET&&fx<=fxFLD))return false;
   if((fx>=fxFO1&&fx<=fxFO6)||fx==fxFFB)return false; // Retired personal commands.
   if (isTable && (fx == fxSCL || fx == fxCRD || fx == fxRNS || fx == fxRNN || fx == fxEUC)) return false;

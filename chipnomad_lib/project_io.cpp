@@ -83,8 +83,8 @@ static int saveClapInsert(FILE* file, unsigned scope, unsigned index, unsigned s
   return saveBinaryData(file, state.data(), config.stateSize);
 }
 
-static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLength,
-                        uint16_t capacity) {
+static int loadClapBlob(FILE* file, uint8_t* destination, uint32_t expectedLength,
+                        uint32_t capacity) {
   char* line = peekLine(file);
   unsigned length;
   char extra;
@@ -95,7 +95,7 @@ static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLengt
   if (!line || strncmp(line, "- Data:", 7) != 0) return 1;
   consumeLine(file);
   uint8_t* data = NULL;
-  uint16_t dataLength = expectedLength;
+  uint32_t dataLength = expectedLength;
   if (loadBinaryData(file, &data, &dataLength, capacity)) return 1;
   memcpy(destination, data, expectedLength);
   free(data);
@@ -130,7 +130,7 @@ static int loadClapInsert(FILE* file, InsertConfig& config, unsigned idLength,
     config.clap.parameterValues[i] = value;
     consumeLine(file);
   }
-  config.clap.stateSize = (uint16_t)stateSize;
+  config.clap.stateSize = stateSize;
   if (!stateSize) return clapStateStore(NULL, 0, &config.clap.stateHandle) ? 0 : 1;
   std::vector<uint8_t> state(stateSize);
   if (loadClapBlob(file, state.data(), config.clap.stateSize, CLAP_STATE_CAPACITY)) return 1;
@@ -193,7 +193,7 @@ static const char* encodeTable = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij
 // Save binary data with 6-bit text encoding
 // Encodes 3 bytes into 4 characters, 80 chars per line = 60 bytes per line
 // Note: Caller is responsible for writing the section header (#### Section Name)
-int saveBinaryData(FILE* file, const uint8_t* data, uint16_t dataLen) {
+int saveBinaryData(FILE* file, const uint8_t* data, uint32_t dataLen) {
   if (dataLen == 0 || data == NULL) {
     return 0;  // Nothing to save
   }
@@ -206,7 +206,7 @@ int saveBinaryData(FILE* file, const uint8_t* data, uint16_t dataLen) {
   int linePos = 0;
 
   // Encode 3 bytes into 4 characters (6 bits each)
-  for (uint16_t i = 0; i < dataLen; i += 3) {
+  for (size_t i = 0; i < dataLen; i += 3) {
     uint32_t triple = 0;
     int bytesInGroup = 0;
 
@@ -245,6 +245,11 @@ int saveBinaryData(FILE* file, const uint8_t* data, uint16_t dataLen) {
 // Expects to be called when "- Data:" line has been consumed
 // Returns allocated buffer in outData (caller must free), length in outLen
 int loadBinaryData(FILE* file, uint8_t** outData, uint16_t* outLen, uint16_t maxLen) {
+  uint32_t length = *outLen;
+  return loadBinaryData(file, outData, &length, maxLen);
+}
+
+int loadBinaryData(FILE* file, uint8_t** outData, uint32_t* outLen, uint32_t maxLen) {
   // Initialize decode table (static, initialized once)
   static int8_t decodeTable[256];
   static int decodeTableInitialized = 0;
@@ -269,7 +274,7 @@ int loadBinaryData(FILE* file, uint8_t** outData, uint16_t* outLen, uint16_t max
     return 1;
   }
 
-  uint16_t bufferPos = 0;
+  uint32_t bufferPos = 0;
 
   // Read encoded data lines
   while (bufferPos < *outLen) {

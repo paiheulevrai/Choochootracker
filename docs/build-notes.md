@@ -25,6 +25,8 @@ under `usr/bin` and bundled `packaging/common` assets under
 On launch it seeds missing assets into `$XDG_DATA_HOME/ChooChooTracker`, or
 `~/.local/share/ChooChooTracker` when `XDG_DATA_HOME` is unset, without
 overwriting existing files. Workspace or asset errors stop startup.
+The shared PortMaster/SNDStation link includes `libdl` for native CLAP loading,
+including on older cross-toolchain glibc versions where it is separate from libc.
 
 The second command builds an experimental `arm64` `.deb` in the same directory.
 The build rotates portrait displays into landscape and provides local volume

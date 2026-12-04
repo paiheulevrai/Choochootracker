@@ -2,6 +2,10 @@
 #include "chipnomad_lib.h"
 #include "screen_instrument.h"
 #include "app_ui_mock.h"
+#include "corelib_gfx.h"
+#include "clap_parameter_picker.h"
+#include "utils.h"
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 
@@ -47,5 +51,154 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "SID redraw renders without an FM amp an
         CHECK(std::memcmp(&before, &instrument, sizeof(Instrument)) == 0);
       }
     }
+  }
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "CLAP renders twelve controls inside the sidebar and its curve above the scope") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::Clap).init(&instrument);
+  auto& config = instrument.chip.clap;
+  config.parameterCount = CLAP_INSTRUMENT_PARAMETER_COUNT;
+  config.adsrParameterMask = 15;
+  config.adsrParameterMappingVersion = 1;
+  for (int slot = 0; slot < config.parameterCount; ++slot) {
+    std::snprintf(config.parameterNames[slot], sizeof(config.parameterNames[slot]), "Parameter %d", slot + 1);
+    config.parameterValues[slot] = (slot + 1) / 255.0;
+  }
+  gfxClear();
+  screenInstrumentClap.drawStatic();
+  mockEnvelopePreviewCount = 0;
+  for (int row = 4; row < screenInstrumentClap.rows; ++row)
+    for (int col = 0; col < screenInstrumentClap.getColumnCount(row); ++col)
+      screenInstrumentClap.drawField(col, row, CellState::normal);
+  for (int row = 0; row < 6; ++row) {
+    CHECK(std::string(&mockGfxCells[7 + row][14], 2) == byteToHex(row + 1));
+    CHECK(std::string(&mockGfxCells[7 + row][30], 2) == byteToHex(row + 7));
+  }
+  CHECK(mockTextRight < 32);
+  CHECK(mockEnvelopePreviewCount > 0);
+  CHECK(mockEnvelopePreviewRows == 1);
+  screenInstrumentClap.drawCursor(3, 9);
+  CHECK(mockCursorX == 30);
+  CHECK(mockCursorY == 12);
+  CHECK(mockCursorWidth == 2);
+  screenInstrumentClap.cursorRow = 10;
+  screenInstrumentClap.cursorCol = 0;
+  CHECK(screenInstrumentClap.onInput(1, keyEdit, 1) == 0);
+  screenInstrumentClap.cursorRow = screenInstrumentClap.cursorCol = 0;
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "CLAP inserts focus parameter names separately from values in both columns") {
+  int track = 0;
+  int* previousTrack = pSongTrack;
+  const auto* previousScreen = currentScreen;
+  pSongTrack = &track;
+  auto& insert = chipnomadState->project.trackInserts[0][0];
+  insertSelect(&insert, insertClap);
+  insert.clap.parameterCount = 8;
+  for (int slot = 0; slot < 8; ++slot) {
+    std::snprintf(insert.clap.parameterNames[slot], sizeof(insert.clap.parameterNames[slot]),
+      "Parameter %d", slot + 1);
+    insert.values[slot] = slot + 1;
+  }
+  screenInsertFXOpenTrack();
+  screenInsertFX.fullRedraw();
+  auto* data = mockScreenData;
+  CHECK(data->getColumnCount(0) == 3);
+  CHECK(data->getColumnCount(1) == 4);
+  for (int col = 0; col < 4; ++col)
+    data->drawField(col, 1, CellState::normal);
+  CHECK(std::string(&mockGfxCells[4][12], 2) == "01");
+  CHECK(std::string(&mockGfxCells[4][29], 2) == "05");
+  data->drawCursor(2, 1);
+  CHECK(mockCursorX == 19);
+  data->drawCursor(3, 1);
+  CHECK(mockCursorX == 29);
+  CHECK(mockCursorWidth == 2);
+  CHECK(data->onEdit(2, 1, CellEditAction::increase) == 0);
+  CHECK(insert.values[4] == 5);
+  CHECK(data->onEdit(1, 0, CellEditAction::increase) == 0);
+  CHECK(insert.bypass == 0);
+  CHECK(data->onEdit(2, 0, CellEditAction::increase) == 1);
+  CHECK(insert.bypass == 1);
+  pSongTrack = previousTrack;
+  currentScreen = previousScreen;
+}
+
+TEST_CASE("CLAP module picker filters hidden and read-only controls and restores the parameter panel") {
+  std::vector<chipnomad::clap_host::Parameter> parameters(6);
+  for (int i = 0; i < (int)parameters.size(); ++i) {
+    parameters[i].id = 100 + i;
+    parameters[i].name = "Control " + std::to_string(i);
+    parameters[i].module = i < 3 ? "Oscillator/1" : "Filter";
+  }
+  parameters[1].flags = CLAP_PARAM_IS_HIDDEN;
+  parameters[2].flags = CLAP_PARAM_IS_READONLY;
+  parameters[4].module.clear();
+  ClapParameterPicker picker;
+  picker.build(parameters, {105});
+  REQUIRE(picker.items.size() == 4);
+  CHECK(picker.items[0].value == -1);
+  REQUIRE(picker.modules.count("Oscillator/1") == 1);
+  REQUIRE(picker.modules.at("Oscillator/1").size() == 1);
+  CHECK(picker.modules.at("Oscillator/1")[0].value == 0);
+  REQUIRE(picker.modules.at("Filter").size() == 1);
+  CHECK(picker.modules.at("Filter")[0].value == 3);
+  CHECK(picker.modules.at("General")[0].value == 4);
+  selectionPopupSetup("CLAP MODULE / PARAMETER", picker.items.data(),
+    (int)picker.items.size(), 3, nullptr, nullptr, false, nullptr, false, true);
+  CHECK_FALSE(selectionPopupIsFullWidth());
+  CHECK(selectionPopupCurrentValue() == 3);
+  screenSelectionPopup.onInput(1, keyLeft, 1);
+  CHECK(selectionPopupCurrentValue() < -1);
+  screenSelectionPopup.onInput(1, keyRight, 1);
+  CHECK(selectionPopupCurrentValue() == 3);
+}
+
+TEST_CASE("CLAP lane FX and modulation expose only the selected modulatable controls") {
+  Instrument instrument{};
+  getInstrumentFunctions(InstrumentType::Clap).init(&instrument);
+  auto& config = instrument.chip.clap;
+  config.parameterCount = 12;
+  config.adsrParameterMask = 1;
+  config.adsrParameterIds[0] = 900;
+  std::vector<chipnomad::clap_host::Parameter> parameters(13);
+  for (int i = 0; i < 12; ++i) {
+    config.parameterIds[i] = 100 + i;
+    parameters[i].id = 100 + i;
+    parameters[i].flags = i % 2 ? CLAP_PARAM_IS_MODULATABLE : CLAP_PARAM_IS_AUTOMATABLE;
+  }
+  parameters[3].flags |= CLAP_PARAM_IS_HIDDEN;
+  parameters[5].flags |= CLAP_PARAM_IS_READONLY;
+  parameters[12].id = 900;
+  parameters[12].flags = CLAP_PARAM_IS_MODULATABLE;
+  clapUpdateModulatableParameters(config, parameters);
+  const int first = getInstrumentFunctions(InstrumentType::Clap).modDestinationsCount + 1;
+  for (int i = 0; i < 12; ++i) {
+    const bool expected = i % 2 && i != 3 && i != 5;
+    CHECK(bool(instrumentFXAvailableForInstrument(&instrument, clapParameterFX(i))) == expected);
+    CHECK(bool(instrumentModDestinationAvailable(&instrument,
+      first + clapParameterModDestination(i))) == expected);
+  }
+  CHECK(instrumentFXAvailableForInstrument(&instrument, fxCLP9));
+  parameters[12].flags = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_MODULATABLE;
+  clapUpdateModulatableParameters(config, parameters);
+  CHECK_FALSE(instrumentFXAvailableForInstrument(&instrument, fxCLP9));
+}
+
+TEST_CASE("Empty CLAP categories show the entire OS installation hint in either picker layout") {
+  const char* hint = chipnomad::clap_host::installation_hint();
+  const SelectionItem empty{"CLAP", -77, nullptr, 0, hint};
+  for (bool wide : {false, true}) {
+    selectionPopupSetup("CLAP", &empty, 1, -77, nullptr, nullptr, wide);
+    screenSelectionPopup.fullRedraw();
+    std::string rendered;
+    for (int row = 15; row <= 18; ++row) rendered.append(mockGfxCells[row], 40);
+    std::string expected(hint);
+    rendered.erase(std::remove(rendered.begin(), rendered.end(), ' '), rendered.end());
+    expected.erase(std::remove(expected.begin(), expected.end(), ' '), expected.end());
+    CHECK(rendered == expected);
+    CHECK(selectionPopupCurrentValue() == -77);
+    CHECK(screenSelectionPopup.onInput(1, keyEdit, 1) == 1);
   }
 }

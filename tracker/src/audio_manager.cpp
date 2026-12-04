@@ -54,6 +54,16 @@ static void setLocalOutputEnabled(int enabled) {
   localOutputEnabled.store(enabled != 0, std::memory_order_relaxed);
 }
 
+static void pauseAudioDevice(void) {
+  if (chipnomadState) chipnomadRequestClapStop(chipnomadState);
+  audioPause(1);
+}
+
+static void resumeAudioDevice(void) {
+  if (chipnomadState) chipnomadResumeClap(chipnomadState);
+  audioPause(0);
+}
+
 enum { PREVIEW_NONE, PREVIEW_PCM, PREVIEW_AY, PREVIEW_SCWF, PREVIEW_BYOWTBL };
 static constexpr double previewTwoPi = 6.28318530717958647692;
 
@@ -268,9 +278,9 @@ static int reconfigure(int sampleRate, int bufferSize) {
     return 1;
   }
 
-  audioPause(1);
+  pauseAudioDevice();
   if (chipnomadReserveRenderBuffers(chipnomadState, bufferSize)) {
-    audioPause(0);
+    resumeAudioDevice();
     free(newFloatBuffer);
     free(newPreviewBuffer);
     return 1;
@@ -301,7 +311,7 @@ static int reconfigure(int sampleRate, int bufferSize) {
       free(oldFloatBuffer);
       free(oldPreviewBuffer);
       updatePlaybackMuteFlags();
-      audioPause(0);
+      resumeAudioDevice();
       return 0;
     }
   }
@@ -315,17 +325,17 @@ static int reconfigure(int sampleRate, int bufferSize) {
   free(newPreviewBuffer);
   if (audioSetup(audioCallback, oldSampleRate, oldBufferSize) == 0) {
     updatePlaybackMuteFlags();
-    audioPause(0);
+    resumeAudioDevice();
   }
   return 1;
 }
 
 static void pause(void) {
-  audioPause(1);
+  pauseAudioDevice();
 }
 
 static void resume(void) {
-  audioPause(0);
+  resumeAudioDevice();
 }
 
 // Reopens the output device after it was lost (unplugged interface, driver
@@ -333,17 +343,17 @@ static void resume(void) {
 // only the SDL device handle is recreated. Returns 0 on success.
 static int restart(void) {
   if (!floatBuffer || !samplePreviewBuffer) return 1;
-  audioPause(1);
+  pauseAudioDevice();
   audioCleanup();
   outputLimiter.reset(aSampleRate);
   if (audioSetup(audioCallback, aSampleRate, aBufferSize)) return 1;
-  audioPause(0);
+  resumeAudioDevice();
   return 0;
 }
 
 static int refreshDevices(void) {
   if (!floatBuffer || !samplePreviewBuffer) return 1;
-  audioPause(1);
+  pauseAudioDevice();
   audioCleanup();
   outputLimiter.reset(aSampleRate);
   if (audioInputRefreshDevices()) return 1;
@@ -355,7 +365,7 @@ static int refreshDevices(void) {
     settingsSave();
   }
   linkClientResetHostTimeFilter(chipnomadState->linkClient);
-  audioPause(0);
+  resumeAudioDevice();
   return 0;
 }
 
@@ -403,6 +413,7 @@ static int mutateProject(ProjectMutation* mutation, void* userdata) {
 }
 
 static void stop() {
+  pauseAudioDevice();
   audioCleanup();
   free(floatBuffer);
   free(samplePreviewBuffer);

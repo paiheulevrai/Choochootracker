@@ -24,6 +24,7 @@ bool selectionPopupHasMidiPreview(void);
 void selectionPopupMidiInput(const MidiPreviewIntent& intent);
 
 bool selectionPopupIsFullWidth(void);
+int selectionPopupCurrentValue(void);
 
 extern const AppScreen screenSelectionPopup;
 

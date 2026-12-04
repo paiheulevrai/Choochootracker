@@ -1624,6 +1624,7 @@ static void appOnNormalizedEvent(MainLoopEventData eventData) {
     }
     break;
   case MainLoopEvent::tick: {
+    if (chipnomadState) chipnomadServiceClapMainThread(chipnomadState);
 #ifdef PORTMASTER_BUILD
     launchpadControlTick();
 #endif

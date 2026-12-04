@@ -16,8 +16,9 @@ void consumeLine(FILE* file); // Mark current line as consumed, advance to next
 void resetPeekConsume(void);
 
 // Binary data encoding/decoding (6-bit text encoding)
-int saveBinaryData(FILE* file, const uint8_t* data, uint16_t dataLen);
+int saveBinaryData(FILE* file, const uint8_t* data, uint32_t dataLen);
 int loadBinaryData(FILE* file, uint8_t** outData, uint16_t* outLen, uint16_t maxLen);
+int loadBinaryData(FILE* file, uint8_t** outData, uint32_t* outLen, uint32_t maxLen);
 
 // Safe saving, used for projects and samples: write to "<path>.tmp", close
 // it with fileCloseSynced() (which also waits until the data is on the

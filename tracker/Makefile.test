@@ -23,6 +23,7 @@ INCLUDES = -I. -Isrc -Isrc/corelib -Isrc/screens -Isrc/import -Itests/mocks -Iex
 
 # Test executable
 TEST_EXECUTABLE = $(BUILD_DIR)/run_tests$(if $(filter Windows_NT,$(OS)),.exe,)
+CLAP_PRESET_FIXTURE = $(BUILD_DIR)/clap-preset-fixture.clap
 STRETCH_LIFETIME_EXECUTABLE = $(BUILD_DIR)/stretch_lifetime$(if $(filter Windows_NT,$(OS)),.exe,)
 BEADS_LIFETIME_EXECUTABLE = $(BUILD_DIR)/beads_lifetime$(if $(filter Windows_NT,$(OS)),.exe,)
 MEASURE_EXECUTABLE = $(BUILD_DIR)/render_engine_measurements$(if $(filter Windows_NT,$(OS)),.exe,)
@@ -143,7 +144,7 @@ DEPS := $(sort $(OBJECTS:.o=.d) $(MEASURE_OBJECTS:.o=.d) $(BENCHMARK_OBJECTS:.o=
 define compile_source
 $(call object_for,$(1)): $(1) Makefile.test Makefile.native-chip-flags
 	@mkdir -p $$(dir $$@)
-	@$(CXX) $(CFLAGS) $(call native_chip_opt_flags,$(1)) $(INCLUDES) -MMD -MP -c $$< -o $$@
+	@$(CXX) $$(CFLAGS) $(call native_chip_opt_flags,$(1)) $(INCLUDES) -MMD -MP -c $$< -o $$@
 endef
 
 $(foreach source,$(ALL_COMPILE_SOURCES),$(eval $(call compile_source,$(source))))
@@ -159,7 +160,19 @@ all: build
 
 # Build the test executable incrementally
 .PHONY: build
-build: $(TEST_EXECUTABLE) $(STRETCH_LIFETIME_EXECUTABLE) $(if $(filter Windows_NT,$(OS)),,$(BEADS_LIFETIME_EXECUTABLE))
+build: $(TEST_EXECUTABLE) $(CLAP_PRESET_FIXTURE) $(STRETCH_LIFETIME_EXECUTABLE) $(if $(filter Windows_NT,$(OS)),,$(BEADS_LIFETIME_EXECUTABLE))
+
+$(call object_for,tests/test_clap_project_io.cpp): CFLAGS += -DCLAP_TEST_PLUGIN_PATH='"$(CLAP_PRESET_FIXTURE)"'
+
+$(CLAP_PRESET_FIXTURE): tests/fixtures/clap_preset_plugin.cpp
+	@mkdir -p $(BUILD_DIR)
+ifeq ($(shell uname -s),Darwin)
+	@mkdir -p $@/Contents/MacOS
+	@$(CXX) -std=c++17 -shared -fPIC -I../chipnomad_lib $< -o $@/Contents/MacOS/fixture
+	@printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>fixture</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>' > $@/Contents/Info.plist
+else
+	@$(CXX) -std=c++17 -shared -fPIC -I../chipnomad_lib $< -o $@
+endif
 
 $(BEADS_LIFETIME_EXECUTABLE): $(BEADS_LIFETIME_OBJECTS)
 	@$(CXX) $(BEADS_LIFETIME_OBJECTS) $(LDFLAGS) -o $@

@@ -54,7 +54,7 @@ PortMaster: $(BUILD)/choochootracker.aarch64
 
 $(BUILD)/choochootracker.aarch64: $(OBJECTS)
 	mkdir -p $(BUILD)
-	$(CXX) $(PORTMASTER_CFLAGS) $(OBJECTS) $(SDL_LIBS)  -lasound -pthread -lm -latomic $(OUTPUT)
+	$(CXX) $(PORTMASTER_CFLAGS) $(OBJECTS) $(SDL_LIBS)  -lasound -pthread -lm -latomic -ldl $(OUTPUT)
 	$(STRIP) $(BUILD)/choochootracker.aarch64
 
 .PHONY: PortMaster-deploy

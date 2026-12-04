@@ -788,7 +788,8 @@ struct InsertChain::Impl {
     s.dirty = false;
   }
   void process(Slot& s, float* data, int frames, const uint8_t* incomingValues, const float* sidechain,
-               const uint8_t (*wavetables)[32]) {
+               const uint8_t (*wavetables)[32], int slotIndex,
+               InsertClapProcessor clapProcessor, void* clapContext) {
     float increment = 1.0f / std::max(1.0f, rate * 0.005f);
     for (int offset = 0; offset < frames;) {
       if (s.switching && s.wet <= 0) {
@@ -820,6 +821,9 @@ struct InsertChain::Impl {
         p[i] = insertMap(s.module, i, values[i]);
       float* channels[] = {l, r};
       switch (s.module) {
+        case insertClap:
+          if (clapProcessor) clapProcessor(clapContext, slotIndex, l, r, n, values);
+          break;
         case insertFormant:
           s.formant.process(l, r, n);
           break;
@@ -1342,8 +1346,10 @@ bool InsertChain::tailActive() const {
   return false;
 }
 void InsertChain::process(float* data, int frames, const uint8_t v[2][8], const float* sidechain[2],
-                          const uint8_t (*wavetables)[32]) {
+                          const uint8_t (*wavetables)[32], InsertClapProcessor clapProcessor,
+                          void* clapContext) {
   if (!ready()) return;
   for (int slot = 0; slot < 2; ++slot)
-    impl_->process(impl_->slots[slot], data, frames, v[slot], sidechain ? sidechain[slot] : nullptr, wavetables);
+    impl_->process(impl_->slots[slot], data, frames, v[slot],
+      sidechain ? sidechain[slot] : nullptr, wavetables, slot, clapProcessor, clapContext);
 }

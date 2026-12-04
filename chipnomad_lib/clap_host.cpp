@@ -1,15 +1,22 @@
 #include "clap_host.h"
 #include "external/clap/include/clap/clap.h"
+#include "external/clap/include/clap/ext/audio-ports-config.h"
+#include "external/clap/include/clap/ext/preset-load.h"
+#include "external/clap/include/clap/factory/preset-discovery.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <new>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #ifdef _WIN32
@@ -270,15 +277,35 @@ std::vector<Descriptor> scan() {
     return result;
 }
 
+const char *installation_hint() {
+#ifdef __EMSCRIPTEN__
+    return "Native CLAP plugins require the desktop application";
+#elif defined(_WIN32)
+    return "Drop CLAP files in %LOCALAPPDATA%\\Programs\\Common\\CLAP";
+#elif defined(__APPLE__)
+    return "Drop CLAP files in ~/Library/Audio/Plug-Ins/CLAP";
+#else
+    return "Drop CLAP files in ~/.clap";
+#endif
+}
+
 struct Plugin::Impl {
+    struct AudioStorage {
+        std::vector<float> left, right;
+        std::array<float *, 2> channels{};
+    };
     std::shared_ptr<Library> library;
     const clap_plugin_t *plugin = nullptr;
     clap_host_t host{};
     std::atomic<bool> callback{false}, restart{false}, process_request{false};
-    bool active = false, processing = false, input = false;
+    bool active = false, processing = false;
     int note_port = -1;
+    int main_input_port = -1, main_output_port = -1;
     uint32_t note_dialect = 0, max_frames = 0, max_events = 0;
+    std::vector<AudioStorage> input_storage, output_storage;
+    std::vector<clap_audio_buffer_t> input_buffers, output_buffers;
     std::vector<StoredEvent> events;
+    std::string preset_error;
 
     Impl() {
         host.clap_version = CLAP_VERSION;
@@ -287,7 +314,18 @@ struct Plugin::Impl {
         host.vendor = "ChooChooTracker";
         host.url = "";
         host.version = "1";
-        host.get_extension = [](const clap_host_t *, const char *) -> const void * { return nullptr; };
+        host.get_extension = [](const clap_host_t *, const char *id) -> const void * {
+            static const clap_host_preset_load_t extension{
+                [](const clap_host_t *h, uint32_t, const char *, const char *, int32_t,
+                   const char *message) {
+                    static_cast<Impl *>(h->host_data)->preset_error =
+                        message ? message : "CLAP preset load failed";
+                },
+                [](const clap_host_t *, uint32_t, const char *, const char *) {}
+            };
+            return !std::strcmp(id, CLAP_EXT_PRESET_LOAD) ||
+                   !std::strcmp(id, CLAP_EXT_PRESET_LOAD_COMPAT) ? &extension : nullptr;
+        };
         host.request_restart = [](const clap_host_t *h) {
             static_cast<Impl *>(h->host_data)->restart.store(true);
         };
@@ -328,11 +366,29 @@ std::unique_ptr<Plugin> Plugin::open(const std::string &path, const std::string 
         impl->plugin = nullptr;
         return fail("Invalid CLAP plugin");
     }
-    if (!p->init || !p->activate || !p->deactivate || !p->start_processing ||
+    if (!p->desc || !p->desc->id || !p->init || !p->activate || !p->deactivate || !p->start_processing ||
         !p->stop_processing || !p->process || !p->get_extension || !p->on_main_thread)
         return fail("Invalid CLAP plugin");
     if (!p->init(p)) return fail("CLAP plugin initialization failed");
     return std::unique_ptr<Plugin>(new Plugin(std::move(impl)));
+}
+
+int adjacent_parameter_index(const std::vector<Parameter>& parameters, uint32_t current,
+                             int direction, const std::vector<uint32_t>& excluded) {
+    const auto selected = std::find_if(parameters.begin(), parameters.end(),
+        [current](const auto& parameter) { return parameter.id == current; });
+    if (selected == parameters.end() || (direction != -1 && direction != 1)) return -1;
+    const int count = (int)parameters.size();
+    int index = (int)(selected - parameters.begin());
+    for (int step = 1; step < count; ++step) {
+        index = (index + direction + count) % count;
+        const auto& parameter = parameters[index];
+        if (!(parameter.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY)) &&
+            parameter.max_value > parameter.min_value &&
+            std::find(excluded.begin(), excluded.end(), parameter.id) == excluded.end())
+            return index;
+    }
+    return -1;
 }
 
 std::vector<Parameter> Plugin::parameters() const {
@@ -375,19 +431,283 @@ bool Plugin::load_state(const std::vector<uint8_t> &bytes) {
     return ext->load(p, &stream);
 }
 
+namespace {
+const clap_plugin_preset_load_t *preset_loader(const clap_plugin_t *p) {
+    auto *ext = static_cast<const clap_plugin_preset_load_t *>(
+        p->get_extension(p, CLAP_EXT_PRESET_LOAD));
+    if (!ext) ext = static_cast<const clap_plugin_preset_load_t *>(
+        p->get_extension(p, CLAP_EXT_PRESET_LOAD_COMPAT));
+    return ext && ext->from_location ? ext : nullptr;
+}
+
+struct PresetIndex {
+    struct Location { uint32_t kind; std::string name, path; };
+    std::vector<Location> locations;
+    std::vector<std::string> extensions;
+    std::vector<Preset> presets;
+    std::string plugin_id, error;
+    Preset current;
+    bool begun = false, matches = false;
+
+    void finish() {
+        if (begun && matches) presets.push_back(current);
+        begun = matches = false;
+    }
+
+    void read(const clap_preset_discovery_provider_t *provider, const Location &location,
+              const std::string &path) {
+        Preset base;
+        base.location_kind = location.kind;
+        base.location = path;
+        base.group = location.name;
+        base.name = path.empty() ? location.name : fs::u8path(path).stem().u8string();
+        current = base;
+        clap_preset_discovery_metadata_receiver_t receiver{};
+        struct ReceiverContext { PresetIndex *index; const Preset *base; } context{this, &base};
+        receiver.receiver_data = &context;
+        receiver.on_error = [](const auto *r, int32_t, const char *message) {
+            static_cast<ReceiverContext *>(r->receiver_data)->index->error =
+                message ? message : "CLAP preset metadata error";
+        };
+        receiver.begin_preset = [](const auto *r, const char *name, const char *key) {
+            auto &ctx = *static_cast<ReceiverContext *>(r->receiver_data);
+            auto &index = *ctx.index;
+            index.finish();
+            index.current = *ctx.base;
+            if (name && *name) index.current.name = name;
+            index.current.load_key = key ? key : "";
+            index.begun = true;
+            return true;
+        };
+        receiver.add_plugin_id = [](const auto *r, const clap_universal_plugin_id_t *id) {
+            auto &index = *static_cast<ReceiverContext *>(r->receiver_data)->index;
+            if (id && id->abi && id->id && !std::strcmp(id->abi, "clap") &&
+                index.plugin_id == id->id) index.matches = true;
+        };
+        receiver.set_soundpack_id = [](const auto *, const char *) {};
+        receiver.set_flags = [](const auto *, uint32_t) {};
+        receiver.add_creator = [](const auto *, const char *) {};
+        receiver.set_description = [](const auto *, const char *) {};
+        receiver.set_timestamps = [](const auto *, clap_timestamp, clap_timestamp) {};
+        receiver.add_feature = [](const auto *, const char *) {};
+        receiver.add_extra_info = [](const auto *, const char *, const char *) {};
+        const auto start = presets.size();
+        if (!provider->get_metadata(provider, location.kind,
+                                   path.empty() ? nullptr : path.c_str(), &receiver)) {
+            if (error.empty()) error = "Unable to read CLAP preset metadata";
+            begun = matches = false;
+            presets.resize(start);
+        } else {
+            finish();
+        }
+    }
+};
+}
+
+std::vector<Preset> Plugin::presets(std::string &error) const {
+    error.clear();
+    if (!preset_loader(impl_->plugin)) {
+        error = "Plugin has no CLAP preset-load extension";
+        return {};
+    }
+    const auto *entry = impl_->library->entry;
+    auto *factory = static_cast<const clap_preset_discovery_factory_t *>(
+        entry->get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID));
+    if (!factory) factory = static_cast<const clap_preset_discovery_factory_t *>(
+        entry->get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT));
+    if (!factory || !factory->count || !factory->get_descriptor || !factory->create) {
+        error = "Plugin has no CLAP preset-discovery factory";
+        return {};
+    }
+    PresetIndex index;
+    index.plugin_id = impl_->plugin->desc->id;
+    clap_preset_discovery_indexer_t host{};
+    host.clap_version = CLAP_VERSION;
+    host.name = host.vendor = "ChooChooTracker";
+    host.url = "";
+    host.version = "1";
+    host.indexer_data = &index;
+    host.declare_filetype = [](const auto *h, const clap_preset_discovery_filetype_t *type) {
+        if (!type || !type->name) return false;
+        static_cast<PresetIndex *>(h->indexer_data)->extensions.emplace_back(
+            type->file_extension ? type->file_extension : "");
+        return true;
+    };
+    host.declare_location = [](const auto *h, const clap_preset_discovery_location_t *location) {
+        if (!location || !location->name ||
+            (location->kind != CLAP_PRESET_DISCOVERY_LOCATION_FILE &&
+             location->kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN) ||
+            (location->kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE &&
+             (!location->location || !*location->location))) return false;
+        static_cast<PresetIndex *>(h->indexer_data)->locations.push_back(
+            {location->kind, location->name, location->location ? location->location : ""});
+        return true;
+    };
+    host.declare_soundpack = [](const auto *, const clap_preset_discovery_soundpack_t *pack) {
+        return pack && pack->id && pack->name;
+    };
+    host.get_extension = [](const auto *, const char *) -> const void * { return nullptr; };
+    for (uint32_t i = 0, count = factory->count(factory); i < count; ++i) {
+        const auto *descriptor = factory->get_descriptor(factory, i);
+        if (!descriptor || !descriptor->id ||
+            !clap_version_is_compatible(descriptor->clap_version)) continue;
+        const auto *provider = factory->create(factory, &host, descriptor->id);
+        if (!provider || !provider->destroy) {
+            index.error = "Unable to create CLAP preset provider";
+            continue;
+        }
+        index.locations.clear();
+        index.extensions.clear();
+        if (!provider->init || !provider->get_metadata || !provider->init(provider)) {
+            index.error = "Unable to initialize CLAP preset provider";
+            provider->destroy(provider);
+            continue;
+        }
+        auto read_file = [&](const fs::path &file, const PresetIndex::Location &location) {
+            std::string extension = file.extension().u8string();
+            if (!extension.empty()) extension.erase(0, 1);
+            const auto lower = [](std::string value) {
+                for (auto &ch : value) ch = (char)std::tolower((unsigned char)ch);
+                return value;
+            };
+            if (std::none_of(index.extensions.begin(), index.extensions.end(),
+                [&](const auto &allowed) { return allowed.empty() || lower(allowed) == lower(extension); }))
+                return;
+            index.read(provider, location, file.u8string());
+        };
+        for (const auto &location : index.locations) {
+            if (location.kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN) {
+                index.read(provider, location, "");
+                continue;
+            }
+            std::error_code ec;
+            const auto path = fs::u8path(location.path);
+            if (fs::is_regular_file(path, ec)) {
+                read_file(path, location);
+                continue;
+            }
+            ec.clear();
+            if (!fs::exists(path, ec) && !ec) continue;
+            fs::recursive_directory_iterator it(path, ec), end;
+            while (!ec && it != end) {
+                if (it->is_regular_file(ec)) read_file(it->path(), location);
+                if (!ec) it.increment(ec);
+            }
+            if (ec) index.error = "Cannot scan CLAP presets: " + ec.message();
+        }
+        provider->destroy(provider);
+    }
+    std::sort(index.presets.begin(), index.presets.end(), [](const auto &a, const auto &b) {
+        return std::tie(a.group, a.name, a.location_kind, a.location, a.load_key) <
+               std::tie(b.group, b.name, b.location_kind, b.location, b.load_key);
+    });
+    error = index.error;
+    return std::move(index.presets);
+}
+
+bool Plugin::load_preset(const Preset &preset, std::string &error) {
+    error.clear();
+    if (impl_->active) {
+        error = "Deactivate the plugin before loading a CLAP preset";
+        return false;
+    }
+    auto *loader = preset_loader(impl_->plugin);
+    if (!loader) {
+        error = "Plugin has no CLAP preset-load extension";
+        return false;
+    }
+    if (preset.location_kind > CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN ||
+        (preset.location_kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE && preset.location.empty())) {
+        error = "Invalid CLAP preset location";
+        return false;
+    }
+    impl_->preset_error.clear();
+    if (!loader->from_location(impl_->plugin, preset.location_kind,
+            preset.location_kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN ? nullptr : preset.location.c_str(),
+            preset.load_key.empty() ? nullptr : preset.load_key.c_str())) {
+        error = impl_->preset_error.empty() ? "CLAP preset could not be loaded" : impl_->preset_error;
+        return false;
+    }
+    service_main_thread();
+    return true;
+}
+
 bool Plugin::activate(double sample_rate, uint32_t max_frames, uint32_t max_events) {
     auto &i = *impl_;
     if (i.active || !std::isfinite(sample_rate) || sample_rate <= 0 ||
         !max_frames || max_frames > INT32_MAX) return false;
     auto *p = i.plugin;
+    auto *configs = static_cast<const clap_plugin_audio_ports_config_t *>(
+        p->get_extension(p, CLAP_EXT_AUDIO_PORTS_CONFIG));
+    if (configs && configs->count && configs->get && configs->select) {
+        bool selected = false;
+        for (int prefer_main_input = 1; prefer_main_input >= 0 && !selected;
+             --prefer_main_input) {
+            const uint32_t count = configs->count(p);
+            for (uint32_t index = 0; index < count; ++index) {
+                clap_audio_ports_config_t config{};
+                if (!configs->get(p, index, &config) ||
+                    !config.output_port_count || config.output_port_count > 8 ||
+                    config.input_port_count > 8 || !config.has_main_output ||
+                    (config.main_output_channel_count != 1 &&
+                     config.main_output_channel_count != 2) ||
+                    (config.has_main_input &&
+                     (config.main_input_channel_count != 1 &&
+                      config.main_input_channel_count != 2)) ||
+                    (int)config.has_main_input != prefer_main_input)
+                    continue;
+                if (configs->select(p, config.id)) {
+                    selected = true;
+                    break;
+                }
+            }
+        }
+    }
     auto *ports = static_cast<const clap_plugin_audio_ports_t *>(
         p->get_extension(p, CLAP_EXT_AUDIO_PORTS));
     if (!ports || !ports->count || !ports->get) return false;
     uint32_t inputs = ports->count(p, true), outputs = ports->count(p, false);
-    if (inputs > 1 || outputs != 1) return false;
-    clap_audio_port_info_t info{};
-    if (!ports->get(p, 0, false, &info) || info.channel_count != 2) return false;
-    if (inputs && (!ports->get(p, 0, true, &info) || info.channel_count != 2)) return false;
+    // shortcut: 8 mono/stereo buses, raise if a supported plugin needs more.
+    if (!outputs || inputs > 8 || outputs > 8) return false;
+    auto preparePorts = [&](bool is_input, uint32_t count,
+                            std::vector<Impl::AudioStorage>& storage,
+                            std::vector<clap_audio_buffer_t>& buffers,
+                            int& mainPort) {
+        storage.resize(count);
+        buffers.resize(count);
+        for (uint32_t index = 0; index < count; ++index) {
+            clap_audio_port_info_t info{};
+            if (!ports->get(p, index, is_input, &info) ||
+                info.channel_count < 1 || info.channel_count > 2)
+                return false;
+            auto& audio = storage[index];
+            audio.left.resize(max_frames);
+            audio.channels[0] = audio.left.data();
+            if (info.channel_count == 2) {
+                audio.right.resize(max_frames);
+                audio.channels[1] = audio.right.data();
+            }
+            auto& buffer = buffers[index];
+            buffer.data32 = audio.channels.data();
+            buffer.channel_count = info.channel_count;
+            if (info.flags & CLAP_AUDIO_PORT_IS_MAIN) {
+                if (mainPort >= 0) return false;
+                mainPort = (int)index;
+            }
+        }
+        if (count == 1 && mainPort < 0) mainPort = 0;
+        return is_input || mainPort >= 0;
+    };
+    i.main_input_port = i.main_output_port = -1;
+    try {
+        if (!preparePorts(true, inputs, i.input_storage, i.input_buffers,
+                          i.main_input_port) ||
+            !preparePorts(false, outputs, i.output_storage, i.output_buffers,
+                          i.main_output_port))
+            return false;
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
     i.note_port = -1;
     i.note_dialect = 0;
     auto *notes = static_cast<const clap_plugin_note_ports_t *>(
@@ -411,7 +731,6 @@ bool Plugin::activate(double sample_rate, uint32_t max_frames, uint32_t max_even
         return false;
     }
     if (!p->activate(p, sample_rate, 1, max_frames)) return false;
-    i.input = inputs != 0;
     i.max_frames = max_frames;
     i.max_events = max_events;
     i.active = true;
@@ -444,7 +763,8 @@ bool Plugin::process(const float *left_in, const float *right_in,
                      const Event *events, uint32_t count) {
     auto &i = *impl_;
     if (!i.processing || !frames || frames > i.max_frames || !left_out || !right_out ||
-        (i.input && (!left_in || !right_in)) || (count && !events) || count > i.max_events)
+        (i.main_input_port >= 0 && (!left_in || !right_in)) ||
+        (count && !events) || count > i.max_events)
         return false;
     for (uint32_t n = 0; n < count; ++n) {
         const auto &e = events[n];
@@ -488,26 +808,42 @@ bool Plugin::process(const float *left_in, const float *right_in,
             out.header = &v.header;
         }
     }
-    float *in_channels[] = {const_cast<float *>(left_in), const_cast<float *>(right_in)};
-    float *out_channels[] = {left_out, right_out};
-    clap_audio_buffer_t input{};
-    input.data32 = in_channels;
-    input.channel_count = 2;
-    clap_audio_buffer_t output{};
-    output.data32 = out_channels;
-    output.channel_count = 2;
+    for (size_t port = 0; port < i.input_storage.size(); ++port) {
+        auto& audio = i.input_storage[port];
+        std::fill(audio.left.begin(), audio.left.begin() + frames, 0.0f);
+        if (!audio.right.empty())
+            std::fill(audio.right.begin(), audio.right.begin() + frames, 0.0f);
+        if ((int)port == i.main_input_port) {
+            std::copy(left_in, left_in + frames, audio.left.begin());
+            if (!audio.right.empty())
+                std::copy(right_in, right_in + frames, audio.right.begin());
+        }
+    }
+    for (auto& audio : i.output_storage) {
+        std::fill(audio.left.begin(), audio.left.begin() + frames, 0.0f);
+        if (!audio.right.empty())
+            std::fill(audio.right.begin(), audio.right.begin() + frames, 0.0f);
+    }
     clap_input_events_t in_events{&i.events, event_count, event_get};
     clap_output_events_t out_events{nullptr, reject_output};
     clap_process_t process{};
     process.steady_time = -1;
     process.frames_count = frames;
-    process.audio_inputs = i.input ? &input : nullptr;
-    process.audio_inputs_count = i.input ? 1 : 0;
-    process.audio_outputs = &output;
-    process.audio_outputs_count = 1;
+    process.audio_inputs = i.input_buffers.empty() ? nullptr : i.input_buffers.data();
+    process.audio_inputs_count = (uint32_t)i.input_buffers.size();
+    process.audio_outputs = i.output_buffers.data();
+    process.audio_outputs_count = (uint32_t)i.output_buffers.size();
     process.in_events = &in_events;
     process.out_events = &out_events;
-    return i.plugin->process(i.plugin, &process) != CLAP_PROCESS_ERROR;
+    if (i.plugin->process(i.plugin, &process) == CLAP_PROCESS_ERROR) return false;
+    const auto& mainOutput = i.output_storage[i.main_output_port];
+    std::copy(mainOutput.left.begin(), mainOutput.left.begin() + frames, left_out);
+    const auto& outputInfo = i.output_buffers[i.main_output_port];
+    if (outputInfo.channel_count == 2)
+        std::copy(mainOutput.right.begin(), mainOutput.right.begin() + frames, right_out);
+    else
+        std::copy(mainOutput.left.begin(), mainOutput.left.begin() + frames, right_out);
+    return true;
 }
 
 uint32_t Plugin::service_main_thread() {

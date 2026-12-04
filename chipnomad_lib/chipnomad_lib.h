@@ -247,6 +247,12 @@ int chipnomadQueueTrackEnabled(ChipNomadState* state, const uint8_t enabled[PROJ
 // Offline only, with the audio device paused.
 void chipnomadCollectSoundbanks(ChipNomadState* state);
 int chipnomadQueueProjectRefresh(ChipNomadState* state);
+// Main-thread control around audio-device pause/reconfiguration.
+void chipnomadRequestClapStop(ChipNomadState* state);
+void chipnomadResumeClap(ChipNomadState* state);
+// Call only from the thread that rendered the last block (e.g. offline export).
+void chipnomadStopClapAudio(ChipNomadState* state);
+void chipnomadServiceClapMainThread(ChipNomadState* state);
 int chipnomadQueuePlaybackScale(ChipNomadState* state, uint8_t root, ScalePreset preset);
 void chipnomadDiscardQueuedProject(ChipNomadState* state);
 void chipnomadQueuePlaybackStop(ChipNomadState* state);

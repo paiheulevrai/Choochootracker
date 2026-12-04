@@ -18,8 +18,8 @@
 #include <math.h>
 #include <vector>
 
-static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLength,
-                        uint16_t capacity) {
+static int loadClapBlob(FILE* file, uint8_t* destination, uint32_t expectedLength,
+                        uint32_t capacity) {
   char* line = peekLine(file);
   unsigned length;
   char extra;
@@ -30,7 +30,7 @@ static int loadClapBlob(FILE* file, uint8_t* destination, uint16_t expectedLengt
   if (!line || strncmp(line, "- Data:", 7) != 0) return 1;
   consumeLine(file);
   uint8_t* data = NULL;
-  uint16_t dataLength = expectedLength;
+  uint32_t dataLength = expectedLength;
   if (loadBinaryData(file, &data, &dataLength, capacity)) return 1;
   memcpy(destination, data, expectedLength);
   free(data);
@@ -41,12 +41,25 @@ static int loadInstrumentClap(FILE* file, Instrument* instrument) {
   char* line = peekLine(file);
   if (!line || strncmp(line, "- CLAP plugin: ", 14) != 0) return 0;
   unsigned idLength, parameterCount, stateSize;
+  unsigned adsrParameterMask = 0, adsrParameterMappingVersion = 0;
+  unsigned modulatableParameterMask = 0, modulatableAdsrMask = 0;
   char extra;
-  if (sscanf(line + 14, "%u,%u,%u %c", &idLength, &parameterCount, &stateSize, &extra) != 3 ||
+  int headerFields = sscanf(line + 14, "%u,%u,%u,%u,%u,%u,%u %c", &idLength,
+      &parameterCount, &stateSize, &adsrParameterMask, &adsrParameterMappingVersion,
+      &modulatableParameterMask, &modulatableAdsrMask, &extra);
+  if ((headerFields != 3 && headerFields != 5 && headerFields != 7) ||
       idLength >= sizeof(instrument->chip.clap.pluginId) ||
-      parameterCount > CLAP_SELECTED_PARAMETER_COUNT || stateSize > CLAP_STATE_CAPACITY) return 1;
+      parameterCount > CLAP_INSTRUMENT_PARAMETER_COUNT || stateSize > CLAP_STATE_CAPACITY) return 1;
   consumeLine(file);
   auto& config = instrument->chip.clap;
+  config.adsrParameterMask = (uint8_t)adsrParameterMask;
+  config.adsrParameterMappingVersion = (uint8_t)adsrParameterMappingVersion;
+  config.modulatableParameterMask = (uint16_t)modulatableParameterMask;
+  config.modulatableAdsrMask = (uint8_t)modulatableAdsrMask;
+  if (adsrParameterMask & ~((1u << CLAP_ADSR_PARAMETER_COUNT) - 1) ||
+      modulatableParameterMask & ~((1u << parameterCount) - 1) ||
+      modulatableAdsrMask & ~adsrParameterMask ||
+      adsrParameterMappingVersion > 1) return 1;
   if (idLength) {
     uint8_t id[sizeof(config.pluginId)] = {};
     if (loadClapBlob(file, id, (uint16_t)idLength, sizeof(id)) ||
@@ -69,7 +82,23 @@ static int loadInstrumentClap(FILE* file, Instrument* instrument) {
     config.parameterValues[i] = value;
     consumeLine(file);
   }
-  config.stateSize = (uint16_t)stateSize;
+  for (unsigned slot = 0; slot < CLAP_ADSR_PARAMETER_COUNT; ++slot) {
+    if (!(adsrParameterMask & (1u << slot))) continue;
+    uint32_t id;
+    double value;
+    line = peekLine(file);
+    if (!line || sscanf(line, "- CLAP ADSR parameter: %u,%lf", &id, &value) != 2 ||
+        id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) return 1;
+    for (unsigned previous = 0; previous < parameterCount; ++previous)
+      if (config.parameterIds[previous] == id) return 1;
+    for (unsigned previous = 0; previous < slot; ++previous)
+      if ((adsrParameterMask & (1u << previous)) &&
+          config.adsrParameterIds[previous] == id) return 1;
+    config.adsrParameterIds[slot] = id;
+    config.adsrParameterValues[slot] = value;
+    consumeLine(file);
+  }
+  config.stateSize = stateSize;
   if (!stateSize) return clapStateStore(NULL, 0, &config.stateHandle) ? 0 : 1;
   std::vector<uint8_t> state(stateSize);
   if (loadClapBlob(file, state.data(), config.stateSize, CLAP_STATE_CAPACITY)) return 1;
@@ -751,13 +780,19 @@ static void loadInstrumentEQLine(const char* line, Instrument* instrument) {
 static int saveInstrumentClap(FILE* file, Instrument* instrument) {
   const auto& config = instrument->chip.clap;
   const char* terminator = (const char*)memchr(config.pluginId, 0, sizeof(config.pluginId));
-  if (!terminator || config.parameterCount > CLAP_SELECTED_PARAMETER_COUNT ||
+  if (!terminator || config.parameterCount > CLAP_INSTRUMENT_PARAMETER_COUNT ||
+      (config.adsrParameterMask & ~((1u << CLAP_ADSR_PARAMETER_COUNT) - 1)) ||
+      (config.modulatableParameterMask & ~((1u << config.parameterCount) - 1)) ||
+      (config.modulatableAdsrMask & ~config.adsrParameterMask) ||
+      config.adsrParameterMappingVersion > 1 ||
       config.stateSize > CLAP_STATE_CAPACITY) {
     snprintf(projectFileError, 40, "Invalid CLAP instrument data");
     return 1;
   }
   const unsigned idLength = (unsigned)(terminator - config.pluginId);
-  fprintf(file, "- CLAP plugin: %u,%u,%u\n", idLength, config.parameterCount, config.stateSize);
+  fprintf(file, "- CLAP plugin: %u,%u,%u,%u,%u,%u,%u\n", idLength, config.parameterCount,
+    config.stateSize, config.adsrParameterMask, config.adsrParameterMappingVersion,
+    config.modulatableParameterMask, config.modulatableAdsrMask);
   if (idLength && saveBinaryData(file, (const uint8_t*)config.pluginId, (uint16_t)idLength)) return 1;
   for (unsigned i = 0; i < config.parameterCount; ++i) {
     if (config.parameterIds[i] == UINT32_MAX || !isfinite(config.parameterValues[i]) ||
@@ -775,6 +810,21 @@ static int saveInstrumentClap(FILE* file, Instrument* instrument) {
       if (config.parameterIds[previous] == config.parameterIds[i]) return 1;
     fprintf(file, "- CLAP parameter: %u,%.17g,%s\n",
             config.parameterIds[i], config.parameterValues[i], config.parameterNames[i]);
+  }
+  for (unsigned slot = 0; slot < CLAP_ADSR_PARAMETER_COUNT; ++slot) {
+    if (!(config.adsrParameterMask & (1u << slot))) continue;
+    const uint32_t id = config.adsrParameterIds[slot];
+    const double value = config.adsrParameterValues[slot];
+    if (id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) {
+      snprintf(projectFileError, 40, "Invalid CLAP ADSR parameter");
+      return 1;
+    }
+    for (unsigned i = 0; i < config.parameterCount; ++i)
+      if (config.parameterIds[i] == id) return 1;
+    for (unsigned previous = 0; previous < slot; ++previous)
+      if ((config.adsrParameterMask & (1u << previous)) &&
+          config.adsrParameterIds[previous] == id) return 1;
+    fprintf(file, "- CLAP ADSR parameter: %u,%.17g\n", id, value);
   }
   if (!config.stateSize) return 0;
   std::vector<uint8_t> state(config.stateSize);

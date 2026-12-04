@@ -50,20 +50,28 @@ enum class InstrumentType : uint8_t {
 
 constexpr int INSTRUMENT_LAYER_COUNT = 3;
 constexpr int CLAP_SELECTED_PARAMETER_COUNT = 8;
-constexpr int CLAP_STATE_CAPACITY = 16384; // shortcut: states above 16 KiB cannot be saved; raise if real plugins need more.
+constexpr int CLAP_INSTRUMENT_PARAMETER_COUNT = 12;
+constexpr int CLAP_ADSR_PARAMETER_COUNT = 4;
+constexpr uint32_t CLAP_STATE_CAPACITY = 4 * 1024 * 1024;
 
 struct ClapPluginConfig {
   char pluginId[256];
   uint8_t parameterCount;
-  uint32_t parameterIds[CLAP_SELECTED_PARAMETER_COUNT];
-  char parameterNames[CLAP_SELECTED_PARAMETER_COUNT][32];
-  double parameterValues[CLAP_SELECTED_PARAMETER_COUNT];
+  uint32_t parameterIds[CLAP_INSTRUMENT_PARAMETER_COUNT];
+  char parameterNames[CLAP_INSTRUMENT_PARAMETER_COUNT][32];
+  double parameterValues[CLAP_INSTRUMENT_PARAMETER_COUNT];
+  uint8_t adsrParameterMask;
+  uint8_t adsrParameterMappingVersion;
+  uint32_t adsrParameterIds[CLAP_ADSR_PARAMETER_COUNT];
+  double adsrParameterValues[CLAP_ADSR_PARAMETER_COUNT];
+  uint16_t modulatableParameterMask;
+  uint8_t modulatableAdsrMask;
   uint32_t stateHandle;
-  uint16_t stateSize;
+  uint32_t stateSize;
 };
 
-bool clapStateStore(const uint8_t* data, uint16_t size, uint32_t* handle);
-bool clapStateCopy(uint32_t handle, uint8_t* data, uint16_t size);
+bool clapStateStore(const uint8_t* data, uint32_t size, uint32_t* handle);
+bool clapStateCopy(uint32_t handle, uint8_t* data, uint32_t size);
 
 struct InstrumentLayerEntry {
   uint8_t instrument; // Project slot, or EMPTY_VALUE_8.
@@ -812,8 +820,24 @@ enum GenericModDestination {
   genericModInstrumentPan = genericModFirstDirectFM + 78,
   genericModTrackPan,
   genericModFirstClapParameter,
-  genericModTotalCount = genericModFirstClapParameter + CLAP_SELECTED_PARAMETER_COUNT,
+  genericModFirstClapADSR = genericModFirstClapParameter + CLAP_SELECTED_PARAMETER_COUNT,
+  genericModFirstClapExtraParameter = genericModFirstClapADSR + CLAP_ADSR_PARAMETER_COUNT,
+  genericModTotalCount = genericModFirstClapExtraParameter +
+    CLAP_INSTRUMENT_PARAMETER_COUNT - CLAP_SELECTED_PARAMETER_COUNT,
 };
+
+inline int clapParameterModDestination(int slot) {
+  return slot < CLAP_SELECTED_PARAMETER_COUNT ? genericModFirstClapParameter + slot :
+    genericModFirstClapExtraParameter + slot - CLAP_SELECTED_PARAMETER_COUNT;
+}
+
+inline int clapModDestinationParameterSlot(int generic) {
+  if (generic >= genericModFirstClapParameter && generic < genericModFirstClapADSR)
+    return generic - genericModFirstClapParameter;
+  if (generic >= genericModFirstClapExtraParameter && generic < genericModTotalCount)
+    return CLAP_SELECTED_PARAMETER_COUNT + generic - genericModFirstClapExtraParameter;
+  return -1;
+}
 
 bool nativeFMModTarget(int generic,int* fx,int* op);
 

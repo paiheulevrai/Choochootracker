@@ -905,6 +905,53 @@ Each instrument has a default table with the same number in the `00-7F` range. Y
 - **SHIFT + OPT**: copy the instrument
 - **SHIFT + EDIT**: paste the instrument
 
+### CLAP plug-ins
+
+The Instrument Type picker lists installed CLAP instruments under **CLAP**.
+If none are detected, the instrument/insert picker keeps the CLAP category and
+shows **Drop CLAP files in...** with the standard user location: `%LOCALAPPDATA%\Programs\Common\CLAP`
+on Windows, `~/.clap` on Linux, or `~/Library/Audio/Plug-Ins/CLAP` on macOS.
+Choose plugin parameters by pressing **EDIT** on their names; up to twelve
+selectable controls appear in two columns of six, with values normalized to
+`00-FF`. The picker lists CLAP modules on the left and their parameters on the
+right; parameters without a module appear under **General**. Hidden and
+read-only parameters are excluded. When selecting a plugin, ChooChooTracker automatically detects
+Cutoff, Resonance, Attack, Decay, Sustain and Release by name. Cutoff and
+Resonance are selected controls; detected ADSR controls appear in a dedicated
+ADSR strip in the same style as other synths. You can replace, remove or add
+the other selected parameters. They are available as **ENGINE** modulation
+destinations and through `CP1-CP8` (slots 1-8) and `C13-C16` (slots 9-12)
+Phrase/Table FX; the ADSR controls retain `C09-C12`. The envelope curve sits
+above the live scope without overlapping it. Instrument lane FX and modulation
+destinations are offered only when the selected parameter has CLAP's
+**modulatable** flag; other editable parameters remain available for manual editing.
+Saving/loading an instrument preset preserves the plugin ID, selected parameter
+IDs, names, order and values, ADSR mappings, and saved plugin state, just like
+saving/loading a project.
+
+To browse the plugin's own presets, select **Preset** beside the instrument
+plugin name, or in a CLAP insert header, and press **EDIT**. The browser groups
+the provider's factory/user locations on the left and lists matching presets on
+the right, including presets inside plugin/file containers. This requires the
+plugin's CLAP **preset-discovery** and **preset-load** extensions; a plugin may
+have presets in its own GUI without exposing them through CLAP.
+Loading a native preset keeps your selected controls and updates their values
+(including ADSR) from the preset. Its plugin state is embedded in the project
+and CCT instrument preset, so reopening does not need the original preset file.
+If loading or storing the state fails, the current sound/settings are preserved.
+The current saved-state limit is 4 MiB per instance; larger presets report an
+error rather than being truncated.
+
+CLAP effects are listed in the **CLAP** category of the Insert picker. Their
+selected parameters also use normalized `00-FF` values and can be edited in
+either insert column. Instrument and insert parameter pickers remember the
+last browsed position for each plugin when adding another parameter; editing
+an existing selection opens at that parameter.
+On a selected parameter **name**, **EDIT + LEFT/RIGHT** switches to the
+previous/next editable plugin parameter, skipping parameters already assigned
+elsewhere (including the instrument ADSR). On the **value**, EDIT + direction
+continues to change its `00-FF` value. This applies to instruments and effects.
+
 ### EQ
 
 A project has 128 three-band EQs, numbered `00-7F`, and every instrument except MIDI Out can use one of them. The **EQ** value under **PAN** and **VOL** at the top of the Instrument screen is the instrument's EQ number, or `--` for none:

@@ -9,7 +9,8 @@ int instrumentCommonColumnCount(int row);
 void instrumentCommonDrawStatic(void);
 void instrumentCommonDrawCursor(int col, int row);
 void instrumentCommonDrawField(int col, int row, CellState state);
-void instrumentCommonDrawEnvelopePreview(uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release, uint8_t shape);
+void instrumentCommonDrawEnvelopePreview(uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release, uint8_t shape, int rows = 3);
+void instrumentClapDrawEnvelopePreview(void);
 void instrumentCommonDrawLivePreview(void);
 int instrumentCommonOnEdit(int col, int row, CellEditAction action);
 // While a track plays the current instrument: what it plays for a
