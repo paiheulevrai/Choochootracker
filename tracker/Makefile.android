@@ -43,7 +43,7 @@ XTRA_CFLAGS = -DANDROID_BUILD -DMOBILE_BUILD -DMOBILE_LIFECYCLE -DTOUCH_INPUT -D
 # tmpfile is also wrapped because Android 13 and older ignore TMPDIR.
 SAF_WRAP = $(addprefix -Wl$(comma)--wrap=,fopen open stat lstat access mkdir remove unlinkat rename chdir getcwd realpath opendir readdir closedir tmpfile)
 comma := ,
-XTRA_LIBS = -static-libstdc++ -L$(SDL2_LIB)/$(ARCH) -lSDL2 -lm -llog -landroid -latomic $(SAF_WRAP)
+XTRA_LIBS = -static-libstdc++ -L$(SDL2_LIB)/$(ARCH) -lSDL2 -lm -llog -landroid -latomic -ldl $(SAF_WRAP)
 
 # Android's Windows linker can fail without diagnostics when LTO combines the
 # complete tracker in one process. Keep release optimisation, skip only LTO.

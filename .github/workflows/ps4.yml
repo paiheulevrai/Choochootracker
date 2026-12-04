@@ -24,9 +24,17 @@ jobs:
             -o "$RUNNER_TEMP/openorbis.tar.gz"
           echo '3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526  '"$RUNNER_TEMP/openorbis.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/openorbis.tar.gz" --strip-components=2 -C "$RUNNER_TEMP/openorbis"
+          # PkgTool bundles an older .NET runtime that needs OpenSSL 1.1.
+          curl --fail --location --retry 3 \
+            https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb \
+            -o "$RUNNER_TEMP/libssl1.1.deb"
+          echo '7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  '"$RUNNER_TEMP/libssl1.1.deb" | sha256sum -c -
+          dpkg-deb -x "$RUNNER_TEMP/libssl1.1.deb" "$RUNNER_TEMP/openssl"
           echo "OO_PS4_TOOLCHAIN=$RUNNER_TEMP/openorbis" >> "$GITHUB_ENV"
           echo "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$RUNNER_TEMP/dotnet" >> "$GITHUB_ENV"
       - name: Build and validate package
+        env:
+          LD_LIBRARY_PATH: ${{ runner.temp }}/openssl/usr/lib/x86_64-linux-gnu
         run: |
           set -euo pipefail
           cd tracker

@@ -9,7 +9,7 @@ OUTPUT_EXT =
 
 XTRA_CFLAGS = -DDESKTOP_BUILD -DGAMEPAD_SUPPORT -D__LINUX_ALSA__ -D__LINUX_ALSASEQ__ \
 	-DLINK_PLATFORM_LINUX=1 -DASIO_STANDALONE=1 -DASIO_NO_TYPEID=1 -DASIO_VERSION_NAMESPACE=link_asio_1_38_2 -Wno-multichar
-XTRA_LIBS = -lSDL2 -lm -lasound -lpthread -lstdc++fs -latomic
+XTRA_LIBS = -lSDL2 -lm -lasound -lpthread -lstdc++fs -latomic -ldl
 CFLAGS = $(COMMON_CFLAGS) $(INCLUDES) $(SOURCES) $(XTRA_CFLAGS)
 OUTPUT = -o $(BUILD)/choochootracker$(OUTPUT_EXT)
 
