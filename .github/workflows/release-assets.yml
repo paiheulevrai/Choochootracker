@@ -144,7 +144,9 @@ jobs:
           cp "$in/macos/"*-macOS-universal.zip "$out/"
           cp "$in/sndstation/"*.deb "$out/ChooChooTracker-${tag}-SNDStation-experimental.deb"
           cp "$in/ps4/"*-PS4.pkg "$out/ChooChooTracker-${tag}-PS4.pkg"
-          cp "$in/haiku/choochootracker-${version//-/\~}-1-x86_64.hpkg" "$out/"
+          # GitHub replaces "~" in uploaded filenames, so normalize before hashing.
+          cp "$in/haiku/choochootracker-${version//-/\~}-1-x86_64.hpkg" \
+            "$out/choochootracker-${version//-/.}-1-x86_64.hpkg"
           (cd "$in/web" && zip -qr "$out/ChooChooTracker-${tag}-Web.zip" .)
 
           for archive in "$out/"*.zip "$out/"*.apk "$out/"*.aab; do
@@ -179,3 +181,22 @@ jobs:
             --dir "$RUNNER_TEMP/verify"
           cmp "$out/SHA256SUMS.txt" "$RUNNER_TEMP/verify/SHA256SUMS.txt"
           (cd "$out" && sha256sum --check SHA256SUMS.txt)
+          release_api="$(gh release view "$RELEASE_TAG" --json apiUrl --jq .apiUrl)"
+          gh api "$release_api" --jq .assets > "$RUNNER_TEMP/verify/assets.json"
+          python3 - "$out/SHA256SUMS.txt" "$RUNNER_TEMP/verify/assets.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          expected = {}
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              digest, name = line.split("  ", 1)
+              expected[name] = "sha256:" + digest
+          actual = {
+              asset["name"]: asset["digest"]
+              for asset in json.loads(pathlib.Path(sys.argv[2]).read_text())
+              if asset["name"] != "SHA256SUMS.txt"
+          }
+          if actual != expected:
+              raise SystemExit("Uploaded asset names or digests differ from SHA256SUMS.txt")
+          PY
