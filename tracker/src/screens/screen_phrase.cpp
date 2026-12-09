@@ -1839,6 +1839,20 @@ static int onInput(int isKeyDown, int keys, int tapCount) {
   // remaining notes with a random chord (note column only, selection
   // mode only - outside select mode these combos navigate tracks and
   // phrases). Key-ups reset the cycles whenever B is released.
+  if (isKeyDown && screen.selectMode == 1 && keys == (keyOpt | keyRight)) {
+    int startCol, startRow, endCol, endRow;
+    getSelectionBounds(&screen, &startCol, &startRow, &endCol, &endRow);
+    if (startCol == endCol && (startCol == 4 || startCol == 6 || startCol == 8)) {
+      bool hasFX = false;
+      for (int r = startRow; r <= endRow; r++)
+        if (phraseRows[r].fx[(startCol - 3) / 2].command != FX_ID_EMPTY) hasFX = true;
+      if (!hasFX) {
+        screenClearOptPressed();
+        screenMessage(MESSAGE_TIME, "NO FX VALUES");
+        return 1;
+      }
+    }
+  }
   if (canonicalSimplifiedActive && isKeyDown && screen.selectMode == 1 &&
       (keys == (keyOpt | keyLeft) || keys == (keyOpt | keyRight) ||
        keys == (keyOpt | keyUp) || keys == (keyOpt | keyDown)) && !canonicalWritable()) return 1;

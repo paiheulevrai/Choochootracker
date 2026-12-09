@@ -190,3 +190,40 @@ TEST_CASE_FIXTURE(RandomFillFixture, "FX random fill resolves the instrument inh
   REQUIRE(onInput(1, keyOpt | keyRight, 1));
   for (int r = 0; r < 16; ++r) CHECK(phraseRows[r].fx[0].value <= 3);
 }
+
+TEST_CASE_FIXTURE(RandomFillFixture, "FX random fill respects all supporting Layer children") {
+  auto& instruments = chipnomadState->project.instruments;
+  getInstrumentFunctions(InstrumentType::Layer).init(&instruments[0]);
+  getInstrumentFunctions(InstrumentType::GBPulse).init(&instruments[1]);
+  getInstrumentFunctions(InstrumentType::GBNoise).init(&instruments[2]);
+  instruments[0].chip.layer.entries[0].instrument = 1;
+  instruments[0].chip.layer.entries[1].instrument = 2;
+  for (int draw = 0; draw < 64; ++draw) {
+    FXCell fx{fxCMD, 0xff};
+    randomizeFXValue(&fx, 0);
+    CHECK(fx.value <= 1);
+  }
+  getInstrumentFunctions(InstrumentType::Sample).init(&instruments[1]);
+  getInstrumentFunctions(InstrumentType::Sample).init(&instruments[2]);
+  instruments[1].chip.sample.slice = sampleEncodeSlice(sliceModeEqual, 4);
+  instruments[2].chip.sample.slice = sampleEncodeSlice(sliceModeEqual, 2);
+  for (int draw = 0; draw < 64; ++draw) {
+    FXCell fx{fxSLI, 0xff};
+    randomizeFXValue(&fx, 0);
+    CHECK(fx.value <= 2);
+  }
+}
+
+TEST_CASE_FIXTURE(RandomFillFixture, "Empty FX random fill does not allocate a canonical pattern") {
+  bool previousCanonical = canonicalSimplifiedActive;
+  canonicalSimplifiedActive = true;
+  chipnomadState->project.song[0][0] = EMPTY_VALUE_16;
+  setup(0);
+  select(4, 0, 15);
+  REQUIRE(onInput(1, keyOpt | keyRight, 1));
+  CHECK(chipnomadState->project.song[0][0] == EMPTY_VALUE_16);
+  CHECK(projectModified == 0);
+  CHECK_FALSE(editHistoryCanUndo());
+  CHECK(std::strcmp(screenGetActiveMessage(), "NO FX VALUES") == 0);
+  canonicalSimplifiedActive = previousCanonical;
+}
