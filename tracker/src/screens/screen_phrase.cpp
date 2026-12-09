@@ -1009,7 +1009,8 @@ static const char* velocityApplyPattern(int startRow, int endRow, int pattern) {
 
 // Returns 1 when the combo was consumed by the fill/mutate/spread/arp
 // features. Key-downs are only consumed while a selection is active and
-// includes the note column - outside select mode B+LEFT/RIGHT/UP/DOWN
+// includes the note column (or a value-only FX column for B+RIGHT).
+// Outside select mode B+LEFT/RIGHT/UP/DOWN
 // keep navigating tracks and phrases. Key-ups reset the cycles whenever
 // B is no longer held, in any mode.
 static int fillInput(int isKeyDown, int keys) {
@@ -1021,6 +1022,19 @@ static int fillInput(int isKeyDown, int keys) {
       keys != (keyOpt | keyUp) && keys != (keyOpt | keyDown)) return 0;
     int startCol, startRow, endCol, endRow;
     getSelectionBounds(&screen, &startCol, &startRow, &endCol, &endRow);
+    if (keys == (keyOpt | keyRight) && startCol == endCol &&
+        (startCol == 4 || startCol == 6 || startCol == 8)) {
+      screenClearOptPressed();
+      int fxIdx = (startCol - 3) / 2;
+      for (int r = startRow; r <= endRow; r++) {
+        randomizeFXValue(&phraseRows[r].fx[fxIdx],
+          lookupInstrument(&chipnomadState->project, *pSongRow, *pChainRow, r, *pSongTrack));
+      }
+      screenMessage(MESSAGE_TIME, "FX RANDOM FILL");
+      projectModified = 1;
+      fullRedraw();
+      return 1;
+    }
     // Velocity randomize: B+UP on a velocity-only selection (single
     // column, col 2) cycles the randomizing patterns instead of mutate.
     if (keys == (keyOpt | keyUp) && startCol == endCol && startCol == 2) {

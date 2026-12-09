@@ -588,6 +588,13 @@ with rhythm patterns:
 - **OPT + RIGHT** fills the selection's note cells with a randomized pattern of
   3-8 notes (7 and 8 are less likely), cycling indefinitely while **OPT** is
   held.
+- **OPT + RIGHT** on a selection limited to one FX **value** column (1–16
+  rows) randomizes each existing effect's value, normally across **00–FF**,
+  respecting native instrument limits and the special ranges for SPD, SLI,
+  RNS and RNN. Empty FX slots are skipped; commands, notes and other columns
+  are unchanged. Each press writes a new set of values into the phrase, so
+  playback keeps that modulation until you edit it again. Undo restores the
+  previous values.
 - **OPT + UP** mutates the notes already placed in the selection: every press
   picks 1-3 of them and shifts each by a random amount within an octave
   (small shifts are more likely than extreme ones). With **Note Lock** active

@@ -2,6 +2,7 @@
 #include "screens.h"
 #include "corelib_gfx.h"
 #include "help.h"
+#include "utils.h"
 #include "synth/sample_voice.h"
 #include <algorithm>
 #include <string>
@@ -317,6 +318,31 @@ int editFX(CellEditAction action, FXCell* fx, FXCell* lastValue, int isTable, ui
   }
   if (result != 1) screenMessage(0, "%s", contextualFXHint(fx, isTable, instrumentIdx));
   return result;
+}
+
+void randomizeFXValue(FXCell* fx, uint8_t instrumentIdx) {
+  if (fx->command == FX_ID_EMPTY) return;
+  int minimum = 0, maximum = 255;
+  NativeFXInfo native{};
+  if (nativeInfo(instrumentIdx, fx->command, native)) {
+    minimum = native.minimum;
+    maximum = native.maximum;
+  } else if (fx->command == fxSPD && !chipnomadState->project.signedTrackSpeed) {
+    maximum = 0x10;
+  } else if (fx->command == fxRNS) {
+    fx->value = (utilsRandom() % 3) << 4;
+    return;
+  } else if (fx->command == fxRNN) {
+    fx->value = ((utilsRandom() % 3) << 4) | (utilsRandom() % 10);
+    return;
+  } else if (fx->command == fxSLI && instrumentIdx < PROJECT_MAX_INSTRUMENTS) {
+    const Instrument& instrument = chipnomadState->project.instruments[instrumentIdx];
+    if (instrument.type == InstrumentType::Sample) {
+      int count = sampleDecodeSliceCount(instrument.chip.sample.slice);
+      if (count) maximum = count;
+    }
+  }
+  fx->value = minimum + utilsRandom() % (maximum - minimum + 1);
 }
 
 int editFXValue(CellEditAction action, FXCell* fx, FXCell* lastFX, int isTable, uint8_t instrumentIdx) {
