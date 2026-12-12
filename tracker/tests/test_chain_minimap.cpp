@@ -109,7 +109,7 @@ TEST_CASE_FIXTURE(MinimapFixture, "toggle preserves selection and chain navigati
   CHECK(appSettings.chainMinimap == 1);
 }
 
-TEST_CASE_FIXTURE(MinimapFixture, "automatic phrase selection and cloning use the current track bank") {
+TEST_CASE_FIXTURE(MinimapFixture, "double tap searches after the current phrase while cloning uses the track bank") {
   songTrack = 1;
   auto& p = state->project;
   p.chains[1].rows[0].phrase = 3;
@@ -118,11 +118,26 @@ TEST_CASE_FIXTURE(MinimapFixture, "automatic phrase selection and cloning use th
   screenChain.fullRedraw();
   REQUIRE(mockScreenData != nullptr);
   REQUIRE(mockScreenData->onEdit(0, 0, CellEditAction::doubleTap));
-  CHECK(p.chains[1].rows[0].phrase == 0x20);
-  p.phrases[0x20].rows[0].note = 60;
+  CHECK(p.chains[1].rows[0].phrase == 4);
+  p.phrases[4].rows[0].note = 60;
   REQUIRE(mockScreenData->onEdit(0, 0, CellEditAction::shallowClone));
-  CHECK(p.chains[1].rows[0].phrase == 0x21);
-  CHECK(p.phrases[0x21].rows[0].note == 60);
+  CHECK(p.chains[1].rows[0].phrase == 0x20);
+  CHECK(p.phrases[0x20].rows[0].note == 60);
+}
+
+TEST_CASE_FIXTURE(MinimapFixture, "double tap skips referenced and nonempty phrases without wrapping") {
+  auto& p = state->project;
+  p.chains[0].rows[0].phrase = 3;
+  p.chains[0].rows[1].phrase = 4;
+  p.phrases[5].rows[0].note = 48;
+  p.patterns[0].bars[0].phrase = 6;
+  screenChain.fullRedraw();
+  REQUIRE(mockScreenData != nullptr);
+  REQUIRE(mockScreenData->onEdit(0, 0, CellEditAction::doubleTap));
+  CHECK(p.chains[0].rows[0].phrase == 7);
+  p.chains[0].rows[0].phrase = PROJECT_MAX_PHRASES - 1;
+  CHECK_FALSE(mockScreenData->onEdit(0, 0, CellEditAction::doubleTap));
+  CHECK(p.chains[0].rows[0].phrase == PROJECT_MAX_PHRASES - 1);
 }
 
 TEST_CASE_FIXTURE(MinimapFixture, "phrase taps recall the last edited phrase and double tap selects a free one") {

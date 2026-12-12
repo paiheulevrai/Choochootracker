@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "piano_display.h"
 #include "screens.h"
+#include "app_ui_mock.h"
 TEST_CASE("Pixel piano retains the reference key silhouettes and whole pixel blocks") {
   const int whiteX[] = {2, 6, 11, 15, 19, 24, 29};
   const int white[] = {0, 2, 4, 5, 7, 9, 11};
@@ -51,4 +52,22 @@ TEST_CASE("Piano lights all sounding pitch classes, including chords, and respec
   CHECK(monitorPianoNotes() == 0); // Stale chord slots do not light after stop.
   chipnomadDestroy(chipnomadState);
   chipnomadState=saved;
+}
+
+TEST_CASE("Piano stays at the same position while navigating tracker screens") {
+  ChipNomadState* saved = chipnomadState;
+  const AppScreen* savedScreen = currentScreen;
+  chipnomadState = chipnomadCreate();
+  REQUIRE(chipnomadState != nullptr);
+  for (const AppScreen* screen : {&screenSong, &screenChain, &screenPhrase,
+                                  &screenInstrument, &screenTable}) {
+    currentScreen = screen;
+    mockBitmapDrawCount = 0;
+    pianoDisplayDraw();
+    CHECK(mockBitmapDrawCount > 0);
+    CHECK(mockBitmapDrawRow == 12);
+  }
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = saved;
+  currentScreen = savedScreen;
 }

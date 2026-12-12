@@ -342,6 +342,9 @@ static void draw(void) {
   if (mixerPage == 0) {
     for (int track = 0; track < chipnomadState->project.tracksCount; ++track)
       monitorDisplayDrawMeter(track, 2, 3 + track);
+    gfxSetFgColor(appSettings.colorScheme.textLabel);
+    gfxPrint(0, 11, "MASTER");
+    monitorDisplayDrawMasterHorizontalMeter(8, 11, 20);
     drawAnalyzers();
     gfxClearRect(34, 12, 5, 1);
     if (chipnomadState->audioOverload) {

@@ -44,8 +44,13 @@ jobs:
           ZIP_REF=$(echo "${GITHUB_REF_NAME:-manual}" | tr '/' '-')
           strip --strip-unneeded choochootracker.exe
           mapfile -t runtime_assets < <(find ../../packaging/common -mindepth 1 -maxdepth 1 -printf '%f\n')
+          runtime_dlls=(SDL2.dll libwinpthread-1.dll)
+          if grep -a -q 'SDL3\.dll' SDL2.dll; then
+            test -f SDL3.dll
+            runtime_dlls+=(SDL3.dll)
+          fi
           zip -qr ../../../releases/ChooChooTracker-${ZIP_REF}-Windows.zip \
-            choochootracker.exe SDL2.dll libwinpthread-1.dll "${runtime_assets[@]}"
+            choochootracker.exe "${runtime_dlls[@]}" "${runtime_assets[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: choochootracker-windows

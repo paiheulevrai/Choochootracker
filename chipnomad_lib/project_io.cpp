@@ -58,7 +58,11 @@ static int saveClapInsert(FILE* file, unsigned scope, unsigned index, unsigned s
           scope, index, slot, idLength, config.parameterCount, config.stateSize);
   if (idLength && saveBinaryData(file, (const uint8_t*)config.pluginId, (uint16_t)idLength)) return 1;
   for (unsigned i = 0; i < config.parameterCount; ++i) {
-    if (config.parameterIds[i] == UINT32_MAX || !isfinite(config.parameterValues[i]) ||
+    if (!clapParameterAssigned(config, i)) {
+      fprintf(file, "- CLAP insert parameter: empty\n");
+      continue;
+    }
+    if (!isfinite(config.parameterValues[i]) ||
         config.parameterValues[i] < 0 || config.parameterValues[i] > 1 ||
         !memchr(config.parameterNames[i], 0, sizeof(config.parameterNames[i]))) {
       snprintf(projectFileError, 40, "Invalid CLAP insert parameter");
@@ -120,6 +124,13 @@ static int loadClapInsert(FILE* file, InsertConfig& config, unsigned idLength,
     double value;
     char name[sizeof(config.clap.parameterNames[i])] = {};
     char* line = peekLine(file);
+    if (line && strcmp(line, "- CLAP insert parameter: empty") == 0) {
+      config.clap.parameterIds[i] = UINT32_MAX;
+      config.clap.parameterNames[i][0] = '\0';
+      config.clap.parameterValues[i] = 0;
+      consumeLine(file);
+      continue;
+    }
     int fields = line ? sscanf(line, "- CLAP insert parameter: %u,%lf,%31[^\n]",
                                &id, &value, name) : 0;
     if (fields < 2 || id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) return 1;

@@ -39,6 +39,14 @@ enum GamepadInputCode {
   // gamepadExtraButton + n - 1, so any pad can be mapped by the user.
   gamepadExtraButton = 0x2000,
   gamepadExtraButtonCount = 16,
+  gamepadStickLeftUp = 0x3000,
+  gamepadStickLeftDown,
+  gamepadStickLeftLeft,
+  gamepadStickLeftRight,
+  gamepadStickRightUp,
+  gamepadStickRightDown,
+  gamepadStickRightLeft,
+  gamepadStickRightRight,
 };
 
 // Initialize default key mappings based on platform/keyboard layout

@@ -37,7 +37,7 @@ inline void clapUpdateModulatableParameters(ClapPluginConfig& config,
   config.modulatableParameterMask = 0;
   config.modulatableAdsrMask = 0;
   for (const auto& parameter : parameters) {
-    if (!(parameter.flags & CLAP_PARAM_IS_MODULATABLE) ||
+    if (!(parameter.flags & (CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_AUTOMATABLE)) ||
         (parameter.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY))) continue;
     for (int slot = 0; slot < config.parameterCount; ++slot)
       if (config.parameterIds[slot] == parameter.id)

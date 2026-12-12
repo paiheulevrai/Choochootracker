@@ -8,6 +8,7 @@
 #include "project_utils.h"
 #include "corelib_gfx.h"
 #include "chipnomad_lib.h"
+#include "monitor_display.h"
 #include "synth/instrument_eq.h"
 #include <algorithm>
 #include <math.h>
@@ -380,6 +381,10 @@ void fullRedraw() { screenFullRedraw(&data); }
 
 void draw() {
   if (selectedBand() != drawnBand) drawGraph();
+  gfxSetFgColor(appSettings.colorScheme.textLabel);
+  gfxPrint(7, 0, master() ? "MASTER" : "TRACK");
+  if (master()) monitorDisplayDrawMasterHorizontalMeter(14, 0, 16);
+  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 14, 0, 16);
   const char* active = screenGetActiveMessage();
   if (!active[0] || !strcmp(active, hintOwnedText)) {
     screenMessage(0, "%s", hint());

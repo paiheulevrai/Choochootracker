@@ -177,6 +177,68 @@ TEST_CASE("CLAP instrument and insert configuration survives project save/load")
   projectFree(loaded.get());
 }
 
+TEST_CASE("Sparse CLAP instrument and insert layouts retain their slots on save and load") {
+  fillFXNames();
+  auto saved = std::make_unique<Project>();
+  auto loaded = std::make_unique<Project>();
+  projectInit(saved.get());
+  projectInit(loaded.get());
+  saved->chipsCount = saved->tracksCount = 1;
+  saved->chipType = ChipType::AY;
+  std::strcpy(saved->pitchTable.name, "CLAP sparse test");
+  REQUIRE(getInstrumentFunctions(InstrumentType::Clap).init(&saved->instruments[0]) == 0);
+  auto& instrument = saved->instruments[0].chip.clap;
+  std::strcpy(instrument.pluginId, "org.example.instrument");
+  instrument.adsrParameterMappingVersion = 1;
+  clapExtendParameters(instrument, 5);
+  instrument.parameterIds[0] = 0;
+  std::strcpy(instrument.parameterNames[0], "Zero");
+  instrument.parameterIds[5] = 42;
+  std::strcpy(instrument.parameterNames[5], "Last");
+  instrument.parameterValues[5] = 0.75;
+  instrument.modulatableParameterMask = (1u << 0) | (1u << 5);
+
+  auto& insert = saved->trackInserts[0][0];
+  insertSelect(&insert, insertClap);
+  std::strcpy(insert.clap.pluginId, "org.example.effect");
+  clapExtendParameters(insert.clap, 7);
+  insert.clap.parameterIds[7] = 0;
+  std::strcpy(insert.clap.parameterNames[7], "Zero");
+  insert.clap.parameterValues[7] = 0.5;
+  insert.values[7] = 128;
+
+  const char* path = "build/tests/clap-sparse-roundtrip.cct";
+  REQUIRE(projectSave(saved.get(), path) == 0);
+  REQUIRE(projectLoad(loaded.get(), path) == 0);
+  const auto& restored = loaded->instruments[0].chip.clap;
+  CHECK(restored.parameterCount == 6);
+  CHECK(clapParameterAssigned(restored, 0));
+  CHECK(restored.parameterIds[0] == 0);
+  for (int slot = 1; slot < 5; ++slot) CHECK_FALSE(clapParameterAssigned(restored, slot));
+  CHECK(restored.parameterIds[5] == 42);
+  CHECK(restored.parameterValues[5] == doctest::Approx(0.75));
+  CHECK(restored.modulatableParameterMask == instrument.modulatableParameterMask);
+  const auto& restoredInsert = loaded->trackInserts[0][0];
+  CHECK(restoredInsert.clap.parameterCount == 8);
+  for (int slot = 0; slot < 7; ++slot) CHECK_FALSE(clapParameterAssigned(restoredInsert.clap, slot));
+  CHECK(clapParameterAssigned(restoredInsert.clap, 7));
+  CHECK(restoredInsert.clap.parameterIds[7] == 0);
+  CHECK(restoredInsert.values[7] == 128);
+
+  const char* presetPath = "build/tests/clap-sparse-instrument.cni";
+  REQUIRE(instrumentSave(saved.get(), presetPath, 0) == 0);
+  REQUIRE(instrumentLoad(loaded.get(), presetPath, 1) == 0);
+  CHECK_FALSE(clapParameterAssigned(loaded->instruments[1].chip.clap, 1));
+  CHECK(loaded->instruments[1].chip.clap.parameterIds[5] == 42);
+  clapClearParameter(instrument, 0);
+  CHECK_FALSE(clapParameterAssigned(instrument, 0));
+  CHECK(instrument.parameterIds[5] == 42);
+  std::remove(presetPath);
+  std::remove(path);
+  projectFree(saved.get());
+  projectFree(loaded.get());
+}
+
 TEST_CASE("CLAP parameter cycling skips unavailable and assigned parameters in both directions") {
   using chipnomad::clap_host::Parameter;
   using chipnomad::clap_host::adjacent_parameter_index;
@@ -268,6 +330,16 @@ TEST_CASE("CLAP native presets discover containers and files, filter plugin IDs 
   CHECK(error.empty());
   CHECK(config.parameterValues[0] == 0.0);
   CHECK(config.adsrParameterValues[0] == 0.0);
+  clapExtendParameters(config, 2);
+  config.parameterIds[2] = config.parameterIds[0];
+  std::strcpy(config.parameterNames[2], config.parameterNames[0]);
+  clapClearParameter(config, 0);
+  REQUIRE(clapLoadNativePreset(descriptor, picker.presets[0], config, error));
+  CHECK_FALSE(clapParameterAssigned(config, 0));
+  CHECK_FALSE(clapParameterAssigned(config, 1));
+  CHECK(config.parameterIds[2] == 10);
+  CHECK(config.parameterValues[2] == doctest::Approx(0.75));
+  CHECK(config.modulatableParameterMask == (1u << 2));
   REQUIRE(plugin->activate(48000, 64));
   CHECK_FALSE(plugin->load_preset(picker.presets[0], error));
   CHECK(error.find("Deactivate") != std::string::npos);

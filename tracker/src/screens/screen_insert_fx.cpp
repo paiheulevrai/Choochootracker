@@ -4,6 +4,7 @@
 #include "selection_popup.h"
 #include "utils.h"
 #include "audio_manager.h"
+#include "monitor_display.h"
 #include "app.h"
 #include "clap_host.h"
 #include "clap_parameter_picker.h"
@@ -172,12 +173,11 @@ static void field(int col, int row, CellState) {
     gfxSetFgColor(col % 2 ? appSettings.colorScheme.textValue : appSettings.colorScheme.textLabel);
     if (col % 2) {
       gfxClearRect(x + 12, y(row), 2, 1);
-      if (p < c.clap.parameterCount) gfxPrintf(x + 12, y(row), "%02X", c.values[p]);
+      if (clapParameterAssigned(c.clap, p)) gfxPrintf(x + 12, y(row), "%02X", c.values[p]);
     } else {
       gfxClearRect(x, y(row), 12, 1);
       const char* name = selected ? selected->name.c_str() :
-        p < c.clap.parameterCount ? c.clap.parameterNames[p] :
-        clapPluginAvailable[row / 5] && p == c.clap.parameterCount ? "Add param" : "---";
+        clapParameterAssigned(c.clap, p) ? c.clap.parameterNames[p] : "---";
       gfxPrintf(x, y(row), "%d %-10.10s", p + 1, name);
     }
     return;
@@ -370,18 +370,15 @@ static int selectedClapParameterIndex(const InsertConfig& c, int slot) {
 static void selectClapParameter(int index) {
   auto& c = config(popupSlot * 5);
   lastClapParameterSelections[c.clap.pluginId] = index;
-  if (parameterPopupSlot < 0 || parameterPopupSlot > c.clap.parameterCount) return;
+  if (parameterPopupSlot < 0 || parameterPopupSlot >= CLAP_SELECTED_PARAMETER_COUNT) return;
   if (index < 0) {
-    if (parameterPopupSlot >= c.clap.parameterCount) return;
-    for (int i = parameterPopupSlot; i + 1 < c.clap.parameterCount; ++i) {
-      c.clap.parameterIds[i] = c.clap.parameterIds[i + 1];
-      std::memcpy(c.clap.parameterNames[i], c.clap.parameterNames[i + 1],
-                  sizeof(c.clap.parameterNames[i]));
-      c.clap.parameterValues[i] = c.clap.parameterValues[i + 1];
-      c.values[i] = c.values[i + 1];
-      ++c.edits[i];
+    if (!clapParameterAssigned(c.clap, parameterPopupSlot)) {
+      screenSetup(&screenInsertFX, -1);
+      return;
     }
-    --c.clap.parameterCount;
+    clapClearParameter(c.clap, parameterPopupSlot);
+    c.values[parameterPopupSlot] = 0;
+    ++c.edits[parameterPopupSlot];
   } else {
     if (index >= (int)clapParameters[popupSlot].size() ||
         parameterPopupSlot >= CLAP_SELECTED_PARAMETER_COUNT) return;
@@ -393,6 +390,7 @@ static void selectClapParameter(int index) {
         return;
       }
     }
+    clapExtendParameters(c.clap, parameterPopupSlot);
     c.clap.parameterIds[parameterPopupSlot] = parameter.id;
     const double range = parameter.max_value - parameter.min_value;
     const double value = parameter.value_available ? parameter.value : parameter.default_value;
@@ -406,7 +404,6 @@ static void selectClapParameter(int index) {
     const int normalized = (int)(normalizedValue * 255.0 + 0.5);
     c.values[parameterPopupSlot] = (uint8_t)std::clamp(normalized, 0, 255);
     ++c.edits[parameterPopupSlot];
-    if (parameterPopupSlot == c.clap.parameterCount) ++c.clap.parameterCount;
   }
   projectModified = 1;
   appPublishProjectEdit();
@@ -420,13 +417,13 @@ static void openClapParameterPicker(int chainSlot, int slot) {
   const auto& c = config(chainSlot * 5);
   refreshClapParameters(c, chainSlot);
   if (!clapPluginAvailable[chainSlot] || slot < 0 ||
-      slot > c.clap.parameterCount || slot >= CLAP_SELECTED_PARAMETER_COUNT) return;
+      slot >= CLAP_SELECTED_PARAMETER_COUNT) return;
   popupSlot = chainSlot;
   parameterPopupSlot = slot;
   clapParameterPicker.build(clapParameters[chainSlot]);
   int initial = selectedClapParameterIndex(c, slot);
   const auto previous = lastClapParameterSelections.find(c.clap.pluginId);
-  if (slot == c.clap.parameterCount && previous != lastClapParameterSelections.end())
+  if (!clapParameterAssigned(c.clap, slot) && previous != lastClapParameterSelections.end())
     initial = previous->second;
   selectionPopupSetup("CLAP MODULE / PARAMETER", clapParameterPicker.items.data(),
                       (int)clapParameterPicker.items.size(),
@@ -560,8 +557,9 @@ static int onInput(int down, int keys, int taps) {
       return 1;
     }
   }
-  if (data.cursorRow % 5 && !(data.cursorCol % 2) &&
-      config(data.cursorRow).module == insertClap) {
+  if (data.cursorRow % 5 && config(data.cursorRow).module == insertClap &&
+      (!(data.cursorCol % 2) || !clapParameterAssigned(config(data.cursorRow).clap,
+                                                        parameter(data.cursorCol, data.cursorRow)))) {
     auto input = popupEditInput(down, keys, &parameterButtonDown);
     if (input == PopupEditInput::hold) return 1;
     if (input == PopupEditInput::cycle) {
@@ -569,7 +567,7 @@ static int onInput(int down, int keys, int taps) {
       const int chainSlot = data.cursorRow / 5;
       refreshClapParameters(c, chainSlot);
       const int slot = parameter(data.cursorCol, data.cursorRow);
-      if (slot >= c.clap.parameterCount || !clapPluginAvailable[chainSlot]) return 1;
+      if (!clapParameterAssigned(c.clap, slot) || !clapPluginAvailable[chainSlot]) return 1;
       std::vector<uint32_t> excluded(c.clap.parameterIds,
         c.clap.parameterIds + c.clap.parameterCount);
       const int next = chipnomad::clap_host::adjacent_parameter_index(
@@ -645,6 +643,10 @@ static void setup(int) {
   if (!master && *pSongTrack >= chipnomadState->project.tracksCount) *pSongTrack = 0;
 }
 static void draw() {
+  gfxSetFgColor(appSettings.colorScheme.textLabel);
+  gfxPrint(0, 1, master ? "MASTER" : "TRACK");
+  if (master) monitorDisplayDrawMasterHorizontalMeter(8, 1, 20);
+  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 8, 1, 20);
   // Releasing all buttons clears untimed app messages. Restore the selected
   // field's context here, leaving nonempty notices alone until they expire.
   if (!screenGetActiveMessage()[0]) hint(data.cursorCol, data.cursorRow);

@@ -114,3 +114,8 @@ void monitorDisplayDrawTrackHorizontalMeter(int track, int col, int row, int wid
   drawHorizontalMeterPeak(std::max(monitorDisplayTrackPeak(track, 0), monitorDisplayTrackPeak(track, 1)),
                           col, row, width);
 }
+
+void monitorDisplayDrawMasterHorizontalMeter(int col, int row, int width) {
+  drawHorizontalMeterPeak(std::max(monitorDisplayMasterPeak(0), monitorDisplayMasterPeak(1)),
+                          col, row, width);
+}

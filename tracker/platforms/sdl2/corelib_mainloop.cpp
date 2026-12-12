@@ -8,6 +8,7 @@
 #include "corelib_input.h"
 #include "../../src/corelib/corelib_assets.h"
 #include "../../src/common.h"
+#include "../../src/app.h"
 #ifdef SNDSTATION_BUILD
 #include "sndstation_display.h"
 #include "sndstation_volume.h"
@@ -684,7 +685,9 @@ void mainLoopRun(void (*draw)(void), void (*onEvent)(MainLoopEventData eventData
       else if (fallbackJoystick && event.type == SDL_JOYAXISMOTION &&
                event.jaxis.which == SDL_JoystickInstanceID(fallbackJoystick) && event.jaxis.axis < 2) {
         SDL_Log("CCT joy axis %d value %d", event.jaxis.axis, event.jaxis.value);
-        int neg = event.jaxis.value < -16384, pos = event.jaxis.value > 16384;
+        const bool useDpad = !inputRawCallback && !appStickUsedForMapping(0);
+        int neg = useDpad && event.jaxis.value < -16384;
+        int pos = useDpad && event.jaxis.value > 16384;
         if (event.jaxis.axis == 0) { fallbackAxisDir[2] = neg; fallbackAxisDir[3] = pos; }
         else { fallbackAxisDir[0] = neg; fallbackAxisDir[1] = pos; }
         fallbackSendDpad(onEvent);
@@ -907,6 +910,14 @@ void mainLoopRun(void (*draw)(void), void (*onEvent)(MainLoopEventData eventData
       for (int axis = 0; axis < 4; ++axis)
         if ((pad[axis] < 0 ? -pad[axis] : pad[axis]) > (axes[axis] < 0 ? -axes[axis] : axes[axis]))
           axes[axis] = pad[axis];
+    }
+    if (!attached && fallbackJoystick && SDL_JoystickGetAttached(fallbackJoystick)) {
+      attached = 1;
+      const int count = SDL_JoystickNumAxes(fallbackJoystick);
+      if (count > 0) axes[1] = SDL_JoystickGetAxis(fallbackJoystick, 0) / 32767.0f;
+      if (count > 1) axes[0] = -SDL_JoystickGetAxis(fallbackJoystick, 1) / 32767.0f;
+      if (count > 2) axes[3] = SDL_JoystickGetAxis(fallbackJoystick, 2) / 32767.0f;
+      if (count > 3) axes[2] = -SDL_JoystickGetAxis(fallbackJoystick, 3) / 32767.0f;
     }
     if (attached) {
       for (int trigger = 0; trigger < 2; ++trigger) {

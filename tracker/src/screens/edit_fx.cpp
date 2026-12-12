@@ -4,6 +4,7 @@
 #include "help.h"
 #include "synth/sample_voice.h"
 #include <algorithm>
+#include <random>
 #include <string>
 #include <cstring>
 
@@ -317,6 +318,44 @@ int editFX(CellEditAction action, FXCell* fx, FXCell* lastValue, int isTable, ui
   }
   if (result != 1) screenMessage(0, "%s", contextualFXHint(fx, isTable, instrumentIdx));
   return result;
+}
+
+static void randomFXLimits(uint8_t instrumentIdx, FXId command, int& minimum, int& maximum) {
+  if (instrumentIdx >= PROJECT_MAX_INSTRUMENTS) return;
+  NativeFXInfo native{};
+  if (nativeInfo(instrumentIdx, command, native)) {
+    minimum = std::max(minimum, native.minimum);
+    maximum = std::min(maximum, native.maximum);
+  }
+  const Instrument& instrument = chipnomadState->project.instruments[instrumentIdx];
+  if (command == fxSLI && instrument.type == InstrumentType::Sample) {
+    int count = sampleDecodeSliceCount(instrument.chip.sample.slice);
+    if (count) maximum = std::min(maximum, count);
+  }
+}
+
+void randomizeFXValue(FXCell* fx, uint8_t instrumentIdx) {
+  if (fx->command == FX_ID_EMPTY) return;
+  // Keep editing independent of the audio thread's random modulation.
+  static thread_local std::minstd_rand random{0x5A5A5A5A};
+  int minimum = 0, maximum = 255;
+  if (fx->command == fxSPD && !chipnomadState->project.signedTrackSpeed) {
+    maximum = 0x10;
+  } else if (fx->command == fxRNS) {
+    fx->value = (random() % 3) << 4;
+    return;
+  } else if (fx->command == fxRNN) {
+    fx->value = ((random() % 3) << 4) | (random() % 10);
+    return;
+  }
+  if (instrumentIdx < PROJECT_MAX_INSTRUMENTS &&
+      chipnomadState->project.instruments[instrumentIdx].type == InstrumentType::Layer) {
+    for (const auto& entry : chipnomadState->project.instruments[instrumentIdx].chip.layer.entries)
+      randomFXLimits(entry.instrument, fx->command, minimum, maximum);
+  } else {
+    randomFXLimits(instrumentIdx, fx->command, minimum, maximum);
+  }
+  fx->value = minimum + random() % (maximum - minimum + 1);
 }
 
 int editFXValue(CellEditAction action, FXCell* fx, FXCell* lastFX, int isTable, uint8_t instrumentIdx) {

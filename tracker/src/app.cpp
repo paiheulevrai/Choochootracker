@@ -286,6 +286,7 @@ static void drawPlaybackCounter(const PlaybackStatus* status) {
 
 static bool monitorNeeded(void) {
   if ((currentScreen == &screenMixer && screenMixerGetPage() == 0) ||
+      currentScreen == &screenInstrumentEQ || currentScreen == &screenInsertFX ||
       (currentScreen == &screenInstrument && cInstrument >= 0 && cInstrument < PROJECT_MAX_INSTRUMENTS &&
        chipnomadState->project.instruments[cInstrument].type == InstrumentType::AudioIn) ||
       screenScopeRows(currentScreen) != 0) return true;
@@ -1416,6 +1417,23 @@ static void refreshAudioDevices(bool showNotification) {
 }
 
 static void appOnNormalizedEvent(MainLoopEventData eventData);
+bool appStickUsedForMapping(int stick, int direction) {
+  const KeyMapping& mapping = appSettings.keyMapping;
+  const InputCode* rows[] = {
+    mapping.keyUp, mapping.keyDown, mapping.keyLeft, mapping.keyRight,
+    mapping.keyEdit, mapping.keyOpt, mapping.keyPlay, mapping.keyShift,
+    mapping.keyMotionLive, mapping.keyMotionRecord, mapping.keyMotionErase,
+    mapping.keyUndo, mapping.keyRedo
+  };
+  const int first = gamepadStickLeftUp + stick * 4;
+  for (const InputCode* row : rows)
+    for (int slot = 0; slot < 3; ++slot)
+      if (row[slot].deviceType == InputDeviceType::gamepad &&
+          row[slot].code >= first && row[slot].code < first + 4 &&
+          (direction < 0 || row[slot].code == first + direction)) return true;
+  return false;
+}
+
 void appOnEvent(MainLoopEventData eventData) {
 #ifdef CCT_CONSOLE_CONTROLS
   if (eventData.type == MainLoopEvent::inputSourceReleased) {
@@ -1608,10 +1626,31 @@ static void appOnNormalizedEvent(MainLoopEventData eventData) {
 
     break;
   }
-  case MainLoopEvent::gamepadAxes:
-    chipnomadSetLiveStickAxes(eventData.data.axes[0], eventData.data.axes[1],
-                              eventData.data.axes[2], eventData.data.axes[3]);
+  case MainLoopEvent::gamepadAxes: {
+    static bool held[8] = {};
+    for (int direction = 0; direction < 8; ++direction) {
+      const int stick = direction / 4;
+      const int part = direction % 4;
+      const int axis = stick * 2 + (part >= 2 ? 1 : 0);
+      const float sign = part == 0 || part == 3 ? 1.0f : -1.0f;
+      const float amount = eventData.data.axes[axis] * sign;
+      const bool down = amount > (held[direction] ? 0.35f : 0.5f);
+      if (down == held[direction]) continue;
+      held[direction] = down;
+      if (!inputRawCallback && !appStickUsedForMapping(stick, part)) continue;
+      MainLoopEventData button{};
+      button.type = down ? MainLoopEvent::keyDown : MainLoopEvent::keyUp;
+      button.data.input = {InputDeviceType::gamepad, gamepadStickLeftUp + direction};
+      appOnEvent(button);
+    }
+    const bool leftMapped = appStickUsedForMapping(0);
+    const bool rightMapped = appStickUsedForMapping(1);
+    chipnomadSetLiveStickAxes(leftMapped ? 0 : eventData.data.axes[0],
+                              leftMapped ? 0 : eventData.data.axes[1],
+                              rightMapped ? 0 : eventData.data.axes[2],
+                              rightMapped ? 0 : eventData.data.axes[3]);
     break;
+  }
   case MainLoopEvent::midiInput:
     if (chipnomadState && chipnomadState->sampleRate > 0) {
       updateMidiAuditionInstrument();

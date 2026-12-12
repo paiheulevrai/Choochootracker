@@ -153,6 +153,10 @@ tracker\build-windows.bat
 ```
 
 The executable and bundled files are written to `tracker/build/windows/`.
+When SDL2 is the SDL3 compatibility implementation, the Windows build also
+copies its dynamically loaded `SDL3.dll`; the release archive includes it.
+The build fails if that required DLL is missing rather than producing an
+incomplete package.
 The Windows makefile enables `_USE_MATH_DEFINES` before compiling, so the
 vendored SID core can use the CRT math constants under C++17. The Docker
 cross-build enables the same flag.

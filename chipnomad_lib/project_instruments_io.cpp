@@ -73,6 +73,14 @@ static int loadInstrumentClap(FILE* file, Instrument* instrument) {
     double value;
     char name[sizeof(config.parameterNames[i])] = {};
     line = peekLine(file);
+    if (line && strcmp(line, "- CLAP parameter: empty") == 0) {
+      config.parameterIds[i] = UINT32_MAX;
+      config.parameterNames[i][0] = '\0';
+      config.parameterValues[i] = 0;
+      if (config.modulatableParameterMask & (1u << i)) return 1;
+      consumeLine(file);
+      continue;
+    }
     int fields = line ? sscanf(line, "- CLAP parameter: %u,%lf,%31[^\n]", &id, &value, name) : 0;
     if (fields < 2 || id == UINT32_MAX || !isfinite(value) || value < 0 || value > 1) return 1;
     for (unsigned previous = 0; previous < i; ++previous)
@@ -795,7 +803,12 @@ static int saveInstrumentClap(FILE* file, Instrument* instrument) {
     config.modulatableParameterMask, config.modulatableAdsrMask);
   if (idLength && saveBinaryData(file, (const uint8_t*)config.pluginId, (uint16_t)idLength)) return 1;
   for (unsigned i = 0; i < config.parameterCount; ++i) {
-    if (config.parameterIds[i] == UINT32_MAX || !isfinite(config.parameterValues[i]) ||
+    if (!clapParameterAssigned(config, i)) {
+      if (config.modulatableParameterMask & (1u << i)) return 1;
+      fprintf(file, "- CLAP parameter: empty\n");
+      continue;
+    }
+    if (!isfinite(config.parameterValues[i]) ||
         config.parameterValues[i] < 0 || config.parameterValues[i] > 1 ||
         !memchr(config.parameterNames[i], 0, sizeof(config.parameterNames[i]))) {
       snprintf(projectFileError, 40, "Invalid CLAP parameter data");

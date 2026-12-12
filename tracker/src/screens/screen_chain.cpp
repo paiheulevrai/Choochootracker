@@ -231,12 +231,23 @@ static int editCell(int col, int row, enum CellEditAction action) {
     if (action == CellEditAction::doubleTap) {
       uint16_t current = chipnomadState->project.chains[chain].rows[row].phrase;
       if (current != EMPTY_VALUE_16) {
-        int nextEmpty = findEmptyPhraseForTrack(&chipnomadState->project, *pSongTrack);
+        Project* project = &chipnomadState->project;
+        bool freeSlots[PROJECT_MAX_PHRASES];
+        collectFreePhraseSlots(project, freeSlots);
+        int nextEmpty = EMPTY_VALUE_16;
+        for (int i = current + 1; i < PROJECT_MAX_PHRASES; ++i) {
+          if (freeSlots[i]) {
+            if (!editHistoryCapture(project, EditObject::phrase, i)) return 0;
+            nextEmpty = i;
+            break;
+          }
+        }
         if (nextEmpty != EMPTY_VALUE_16) {
           chipnomadState->project.chains[chain].rows[row].phrase = nextEmpty;
           lastPhraseValue = nextEmpty;
         } else {
-          screenMessage(MESSAGE_TIME, "No empty phrases");
+          screenMessage(MESSAGE_TIME_ERROR, "No empty phrases after current");
+          return 0;
         }
       }
       return 1;

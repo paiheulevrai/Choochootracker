@@ -6,11 +6,13 @@
 
 static AudioMonitorSnapshot snapshot;
 static float meterPeaks[PROJECT_MAX_TRACKS][2];
+static float masterPeaks[2];
 static bool active;
 
 void monitorDisplayInit(void) {
   snapshot = {};
   memset(meterPeaks, 0, sizeof(meterPeaks));
+  memset(masterPeaks, 0, sizeof(masterPeaks));
   active = false;
 }
 
@@ -19,6 +21,7 @@ void monitorDisplaySetActive(bool value) {
   active = value;
   snapshot = {};
   memset(meterPeaks, 0, sizeof(meterPeaks));
+  memset(masterPeaks, 0, sizeof(masterPeaks));
   if (chipnomadState && chipnomadState->audioMonitor)
     chipnomadState->audioMonitor->setEnabled(value);
 }
@@ -31,6 +34,8 @@ void monitorDisplayUpdate(void) {
   for (int t = 0; t < PROJECT_MAX_TRACKS; ++t)
     for (int c = 0; c < 2; ++c)
       meterPeaks[t][c] = std::max(meterPeaks[t][c] * 0.88f, fresh ? snapshot.peaks[t][c] : 0.0f);
+  for (int c = 0; c < 2; ++c)
+    masterPeaks[c] = std::max(masterPeaks[c] * 0.88f, fresh ? snapshot.masterPeaks[c] : 0.0f);
 }
 
 const float* monitorDisplayTrackSamples(int track) {
@@ -41,4 +46,7 @@ const float* monitorDisplayMixSamples(void) { return snapshot.mix; }
 const float (*monitorDisplayMixStereoSamples(void))[2] { return snapshot.mixStereo; }
 float monitorDisplayTrackPeak(int track, int channel) {
   return track >= 0 && track < PROJECT_MAX_TRACKS && channel >= 0 && channel < 2 ? meterPeaks[track][channel] : 0;
+}
+float monitorDisplayMasterPeak(int channel) {
+  return channel >= 0 && channel < 2 ? masterPeaks[channel] : 0;
 }

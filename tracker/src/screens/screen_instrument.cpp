@@ -154,9 +154,14 @@ static int editInstrumentType(CellEditAction action, InstrumentType* type) {
       ++count;
     }
   }
-  if (count == 0) return 0;
+  if (*type == InstrumentType::Clap) current = count;
+  ++count;
 
   int target = current < 0 ? (direction > 0 ? 0 : count - 1) : (current + direction + count) % count;
+  if (target == count - 1) {
+    *type = InstrumentType::Clap;
+    return 1;
+  }
   for (const SelectionItem& category : instrumentTypeCategories) {
     if (category.label && !strcmp(category.label, "CLAP")) continue;
     for (int i = 0; i < category.childCount; ++i) {

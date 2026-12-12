@@ -25,6 +25,8 @@ TEST_CASE("Audio monitor sums voices per track and measures stereo peaks") {
   CHECK(snapshot.peaks[0][1] == doctest::Approx(0.5f));
   CHECK(snapshot.peaks[1][0] == doctest::Approx(0.25f));
   CHECK(snapshot.peaks[1][1] == doctest::Approx(0.25f));
+  CHECK(snapshot.masterPeaks[0] == doctest::Approx(0.7f));
+  CHECK(snapshot.masterPeaks[1] == doctest::Approx(0.7f));
   for (int i = 0; i < 256; ++i) {
     CHECK(snapshot.mix[i] == doctest::Approx(0.7f));
     CHECK(snapshot.mixStereo[i][0] == doctest::Approx(0.7f));
@@ -39,8 +41,16 @@ TEST_CASE("Audio monitor sums voices per track and measures stereo peaks") {
   REQUIRE(monitor.receive(snapshot));
   CHECK(snapshot.peaks[0][0] == 0.0f);
   CHECK(snapshot.peaks[0][1] == 0.0f);
+  CHECK(snapshot.masterPeaks[0] == 0.0f);
   CHECK(snapshot.mix[255] == 0.0f);
   CHECK(snapshot.tracks[0][255] == 0.0f);
+
+  float clipped[] = {0.2f, 0.3f, 1.25f, -1.5f};
+  monitor.beginRender(); monitor.beginChunk(2);
+  monitor.finishChunk(clipped, 2, 48000); monitor.publish();
+  REQUIRE(monitor.receive(snapshot));
+  CHECK(snapshot.masterPeaks[0] == doctest::Approx(1.25f));
+  CHECK(snapshot.masterPeaks[1] == doctest::Approx(1.5f));
 }
 
 TEST_CASE("Audio monitor history is independent of render chunk boundaries") {

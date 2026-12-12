@@ -11,6 +11,7 @@ struct AudioMonitorSnapshot {
   float mixStereo[AUDIO_MONITOR_SAMPLES][2]{};
   float tracks[PROJECT_MAX_TRACKS][AUDIO_MONITOR_SAMPLES]{};
   float peaks[PROJECT_MAX_TRACKS][2]{};
+  float masterPeaks[2]{};
 };
 
 // One audio producer, one UI consumer. No allocation, locks, or waiting in
@@ -39,6 +40,7 @@ class AudioMonitor {
   float mixStereo_[AUDIO_MONITOR_SAMPLES][2]{};
   float tracks_[PROJECT_MAX_TRACKS][AUDIO_MONITOR_SAMPLES]{};
   float peaks_[PROJECT_MAX_TRACKS][2]{};
+  float masterPeaks_[2]{};
   struct Slot {
     AudioMonitorSnapshot data;
     std::atomic<int> state{0}; // free, published, owned

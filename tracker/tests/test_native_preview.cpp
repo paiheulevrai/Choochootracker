@@ -155,7 +155,7 @@ TEST_CASE("CLAP module picker filters hidden and read-only controls and restores
   CHECK(selectionPopupCurrentValue() == 3);
 }
 
-TEST_CASE("CLAP lane FX and modulation expose only the selected modulatable controls") {
+TEST_CASE("CLAP lane FX and modulation expose selected automatable or modulatable controls") {
   Instrument instrument{};
   getInstrumentFunctions(InstrumentType::Clap).init(&instrument);
   auto& config = instrument.chip.clap;
@@ -175,7 +175,7 @@ TEST_CASE("CLAP lane FX and modulation expose only the selected modulatable cont
   clapUpdateModulatableParameters(config, parameters);
   const int first = getInstrumentFunctions(InstrumentType::Clap).modDestinationsCount + 1;
   for (int i = 0; i < 12; ++i) {
-    const bool expected = i % 2 && i != 3 && i != 5;
+    const bool expected = i != 3 && i != 5;
     CHECK(bool(instrumentFXAvailableForInstrument(&instrument, clapParameterFX(i))) == expected);
     CHECK(bool(instrumentModDestinationAvailable(&instrument,
       first + clapParameterModDestination(i))) == expected);

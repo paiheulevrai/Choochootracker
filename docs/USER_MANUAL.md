@@ -67,9 +67,10 @@ In both Classic and Simplified, a tap on an empty Song cell recalls the last
 used ID. Reusing an existing ID links the same content, so edits affect every
 occurrence. A double-tap on a filled Song cell selects the first available ID
 after its current value, without wrapping or preferring a track bank.
-If none remains, the cell is unchanged. Existing IDs and manual ID editing
-are unchanged. Other automatic allocations, including phrases and clones,
-retain their hexadecimal track banks.
+If none remains, the cell is unchanged. In the Classic Chain screen, a
+double-tap similarly selects the first free phrase after the current phrase,
+without wrapping. Existing IDs and manual ID editing are unchanged. Other
+automatic allocations, including clones, retain their hexadecimal track banks.
 Historical Pattern-format projects are reconciled to chains once when loaded,
 using the existing importer. A failed import leaves the current project and
 source file unchanged. The combined writer still retains historical arrays/maps.
@@ -486,6 +487,9 @@ ChooChooTracker works best with a gamepad that has a D-pad, 2 analogue sticks an
 
 Mappings can be changed in **Settings > Controls > Key mapping**, including on Android with an external gamepad. On PortMaster, save a
 remap with **Done**, then release the button before continuing in Settings.
+Stick directions can also be mapped as controls. Mapping any direction disables
+analog modulation and other analog uses of that stick; the other stick keeps
+working normally.
 The calibration and tested-remapping workflow below is exclusive to
 **PortMaster and NextUI Pak** builds. Other builds keep the direct mapping
 editor without calibration, timed tests or startup recovery.
@@ -588,6 +592,13 @@ with rhythm patterns:
 - **OPT + RIGHT** fills the selection's note cells with a randomized pattern of
   3-8 notes (7 and 8 are less likely), cycling indefinitely while **OPT** is
   held.
+- **OPT + RIGHT** on a selection limited to one FX **value** column (1–16
+  rows) randomizes each existing effect's value, normally across **00–FF**,
+  respecting native instrument limits and the special ranges for SPD, SLI,
+  RNS and RNN. Empty FX slots are skipped; commands, notes and other columns
+  are unchanged. Each press writes a new set of values into the phrase, so
+  playback keeps that modulation until you edit it again. Undo restores the
+  previous values.
 - **OPT + UP** mutates the notes already placed in the selection: every press
   picks 1-3 of them and shifts each by a random amount within an octave
   (small shifts are more likely than extreme ones). With **Note Lock** active
@@ -908,10 +919,12 @@ Each instrument has a default table with the same number in the `00-7F` range. Y
 ### CLAP plug-ins
 
 The Instrument Type picker lists installed CLAP instruments under **CLAP**.
+CLAP is also available when scrolling through instrument types; choose the
+plugin on the CLAP instrument screen.
 If none are detected, the instrument/insert picker keeps the CLAP category and
 shows **Drop CLAP files in...** with the standard user location: `%LOCALAPPDATA%\Programs\Common\CLAP`
 on Windows, `~/.clap` on Linux, or `~/Library/Audio/Plug-Ins/CLAP` on macOS.
-Choose plugin parameters by pressing **EDIT** on their names; up to twelve
+Choose plugin parameters by pressing **EDIT** on their names or an empty row; up to twelve
 selectable controls appear in two columns of six, with values normalized to
 `00-FF`. The picker lists CLAP modules on the left and their parameters on the
 right; parameters without a module appear under **General**. Hidden and
@@ -919,12 +932,15 @@ read-only parameters are excluded. When selecting a plugin, ChooChooTracker auto
 Cutoff, Resonance, Attack, Decay, Sustain and Release by name. Cutoff and
 Resonance are selected controls; detected ADSR controls appear in a dedicated
 ADSR strip in the same style as other synths. You can replace, remove or add
-the other selected parameters. They are available as **ENGINE** modulation
+the other selected parameters. Removing one leaves its row empty instead of
+moving the remaining controls. Sparse layouts require a version that supports
+empty CLAP parameter slots; older versions cannot open those layouts.
+They are available as **ENGINE** modulation
 destinations and through `CP1-CP8` (slots 1-8) and `C13-C16` (slots 9-12)
 Phrase/Table FX; the ADSR controls retain `C09-C12`. The envelope curve sits
 above the live scope without overlapping it. Instrument lane FX and modulation
-destinations are offered only when the selected parameter has CLAP's
-**modulatable** flag; other editable parameters remain available for manual editing.
+destinations are offered when the selected parameter has CLAP's
+**automatable** or **modulatable** flag; other editable parameters remain available for manual editing.
 Saving/loading an instrument preset preserves the plugin ID, selected parameter
 IDs, names, order and values, ADSR mappings, and saved plugin state, just like
 saving/loading a project.
@@ -2159,6 +2175,11 @@ The FX selector filters this reference to common commands plus the group support
 ## 10. Mixer, Reverb and Delay
 
 The Mixer is the leftmost main screen. It displays CPU load and clipping warnings. A red `!` in the **CLIP** column marks the track whose dry signal pushed the mix beyond the safe range.
+
+The master meter shows the louder output channel after master processing. The
+track and master FX and EQ screens also show a peak meter: track meters follow
+the selected track after its processing, while master meters follow the final
+output. The red end of the meter indicates a level near full scale.
 
 Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to the reverb or delay:
 

@@ -70,6 +70,29 @@ struct ClapPluginConfig {
   uint32_t stateSize;
 };
 
+inline bool clapParameterAssigned(const ClapPluginConfig& config, int slot) {
+  return slot >= 0 && slot < config.parameterCount &&
+    slot < CLAP_INSTRUMENT_PARAMETER_COUNT && config.parameterIds[slot] != UINT32_MAX;
+}
+
+inline void clapClearParameter(ClapPluginConfig& config, int slot) {
+  config.parameterIds[slot] = UINT32_MAX;
+  config.parameterNames[slot][0] = '\0';
+  config.parameterValues[slot] = 0;
+  config.modulatableParameterMask &= (uint16_t)~(1u << slot);
+  while (config.parameterCount && config.parameterIds[config.parameterCount - 1] == UINT32_MAX)
+    --config.parameterCount;
+}
+
+inline void clapExtendParameters(ClapPluginConfig& config, int slot) {
+  while (config.parameterCount <= slot) {
+    const int empty = config.parameterCount++;
+    config.parameterIds[empty] = UINT32_MAX;
+    config.parameterNames[empty][0] = '\0';
+    config.parameterValues[empty] = 0;
+  }
+}
+
 bool clapStateStore(const uint8_t* data, uint32_t size, uint32_t* handle);
 bool clapStateCopy(uint32_t handle, uint8_t* data, uint32_t size);
 

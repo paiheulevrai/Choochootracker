@@ -57,7 +57,10 @@ inline bool clapLoadNativePreset(const chipnomad::clap_host::Descriptor& descrip
         resolvedAdsr |= (uint8_t)(1u << slot);
       }
   }
-  if (resolvedParameters != (1u << updated.parameterCount) - 1 ||
+  uint16_t expectedParameters = 0;
+  for (int slot = 0; slot < updated.parameterCount; ++slot)
+    if (clapParameterAssigned(updated, slot)) expectedParameters |= (uint16_t)(1u << slot);
+  if (resolvedParameters != expectedParameters ||
       resolvedAdsr != updated.adsrParameterMask) {
     error = "Cannot read selected CLAP preset parameters";
     return false;

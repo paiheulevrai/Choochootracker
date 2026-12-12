@@ -29,6 +29,7 @@ int appTapSequenceOpen(int button);
 
 // Raw input callback for key mapping screen
 extern void (*inputRawCallback)(InputCode input, int isDown);
+bool appStickUsedForMapping(int stick, int direction = -1);
 
 
 #ifdef __cplusplus

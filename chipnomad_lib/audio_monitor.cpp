@@ -39,6 +39,7 @@ void AudioMonitor::beginRender() {
     }
   }
   memset(peaks_, 0, sizeof(peaks_));
+  memset(masterPeaks_, 0, sizeof(masterPeaks_));
 }
 void AudioMonitor::beginChunk(int frames) {
   if (!enabled()) return;
@@ -57,6 +58,8 @@ void AudioMonitor::finishChunk(const float* stereo, int frames, int sampleRate) 
   const int stride = std::max(1, sampleRate / 12000);
   for (int frame = 0; frame < frames; ++frame) {
     const bool capture = decimation_ == 0;
+    for (int channel = 0; channel < 2; ++channel)
+      masterPeaks_[channel] = std::max(masterPeaks_[channel], fabsf(stereo[frame * 2 + channel]));
     for (int track = 0; track < PROJECT_MAX_TRACKS; ++track) {
       const float* p = frame < chunkFrames_ ? scratch_ + track * chunkFrames_ * 2 + frame * 2 : nullptr;
       float left = p ? p[0] : 0, right = p ? p[1] : 0;
@@ -93,6 +96,7 @@ void AudioMonitor::publish() {
       for (int t = 0; t < PROJECT_MAX_TRACKS; ++t) data.tracks[t][i] = tracks_[t][source];
     }
     memcpy(data.peaks, peaks_, sizeof(peaks_));
+    memcpy(data.masterPeaks, masterPeaks_, sizeof(masterPeaks_));
     slots_[slot].state.store(1, std::memory_order_release);
     published_.store(slot, std::memory_order_release);
     return;

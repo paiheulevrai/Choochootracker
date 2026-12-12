@@ -63,11 +63,7 @@ uint16_t monitorPianoNotes(void) {
 
 static void drawPiano() {
   constexpr int col = 35, columns = 5;
-  const int availableRows = currentScreen == &screenInstrument || currentScreen == &screenInstrumentPool ||
-    currentScreen == &screenModulation ? 3 :
-    currentScreen == &screenChain || currentScreen == &screenTable ? 5 : 4;
-  const int rows = availableRows % 2 ? 3 : 2;
-  const int row = 11 + (availableRows - rows) / 2;
+  constexpr int row = 12, rows = 3;
   if (!sized(piano, columns, rows)) return;
   const auto cs = appSettings.colorScheme;
   const int w = piano->widthPixels;

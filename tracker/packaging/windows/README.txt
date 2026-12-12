@@ -10,5 +10,6 @@ INSTALLATION:
 
 IMPORTANT:
 - Keep SDL2.dll and libwinpthread-1.dll in the same folder as choochootracker.exe
+- If SDL3.dll is included, keep it in the same folder too
 
 For more information, visit: https://chipnomad.org/

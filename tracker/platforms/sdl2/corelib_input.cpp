@@ -186,6 +186,14 @@ const char* inputGetKeyName(InputCode input) {
       case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "PadRght";
       case gamepadTriggerLeft: return "Pad L2";
       case gamepadTriggerRight: return "Pad R2";
+      case gamepadStickLeftUp: return "LS Up";
+      case gamepadStickLeftDown: return "LS Down";
+      case gamepadStickLeftLeft: return "LS Left";
+      case gamepadStickLeftRight: return "LS Rght";
+      case gamepadStickRightUp: return "RS Up";
+      case gamepadStickRightDown: return "RS Down";
+      case gamepadStickRightLeft: return "RS Left";
+      case gamepadStickRightRight: return "RS Rght";
       default:
         if (input.code >= gamepadExtraButton && input.code < gamepadExtraButton + gamepadExtraButtonCount) {
           static const char* extraNames[gamepadExtraButtonCount] = {

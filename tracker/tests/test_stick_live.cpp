@@ -160,6 +160,48 @@ struct MidiNoteInput {
 };
 }
 
+TEST_CASE_FIXTURE(StickLiveFixture, "Mapped stick directions navigate and leave the other stick analog") {
+  appSettings.keyMapping.keyUp[2] = {InputDeviceType::gamepad, gamepadStickLeftUp};
+  MainLoopEventData axes{};
+  axes.type = MainLoopEvent::gamepadAxes;
+  axes.data.axes[0] = 0.8f;
+  axes.data.axes[1] = 0.4f;
+  axes.data.axes[2] = 0.7f;
+  mockLastInputKeys = 0;
+  appOnEvent(axes);
+  CHECK(mockLastInputKeys == keyUp);
+  CHECK(chipnomadLiveStickAxis(0) == 0);
+  CHECK(chipnomadLiveStickAxis(1) == 0);
+  CHECK(chipnomadLiveStickAxis(2) > 0.6f);
+  mockLastInputKeys = -1;
+  axes.data.axes[0] = 0.4f;
+  appOnEvent(axes);
+  CHECK(mockLastInputKeys == -1);
+  axes.data.axes[0] = 0.2f;
+  appOnEvent(axes);
+  CHECK(mockLastInputKeys == 0);
+  axes = {};
+  axes.type = MainLoopEvent::gamepadAxes;
+  appOnEvent(axes);
+
+  static InputCode captured;
+  static int capturedDown;
+  captured = {InputDeviceType::none, 0};
+  capturedDown = -1;
+  inputRawCallback = [](InputCode code, int down) {
+    captured = code;
+    capturedDown = down;
+  };
+  axes.data.axes[3] = 0.8f;
+  appOnEvent(axes);
+  CHECK(captured.deviceType == InputDeviceType::gamepad);
+  CHECK(captured.code == gamepadStickRightRight);
+  CHECK(capturedDown == 1);
+  axes.data.axes[3] = 0;
+  appOnEvent(axes);
+  CHECK(capturedDown == 0);
+}
+
 TEST_CASE_FIXTURE(StickLiveFixture, "Shift horizontal navigation exits branch screens to the spine") {
   struct Route { const AppScreen *from, *left, *right; };
   const Route routes[] = {

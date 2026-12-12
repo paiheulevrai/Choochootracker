@@ -40,7 +40,7 @@ static ClapPluginConfig& config() {
 }
 
 static const chipnomad::clap_host::Parameter* selectedParameter(int slot) {
-  if (slot < 0 || slot >= config().parameterCount) return nullptr;
+  if (!clapParameterAssigned(config(), slot)) return nullptr;
   const auto found = parameterIndices.find(config().parameterIds[slot]);
   return found == parameterIndices.end() ? nullptr : &pluginParameters[found->second];
 }
@@ -313,10 +313,9 @@ static void drawField(int col, int row, CellState state) {
   if (parameterNameColumn) {
     const auto* parameter = selectedParameter(slot);
     const char* label = parameter ? parameter->name.c_str() :
-      (slot < config().parameterCount ? config().parameterNames[slot] :
-       (pluginAvailable && slot == config().parameterCount ? "Add parameter" : "---"));
+      (clapParameterAssigned(config(), slot) ? config().parameterNames[slot] : "---");
     fieldDrawText(x, y, label, width, state);
-  } else if (slot < config().parameterCount) {
+  } else if (clapParameterAssigned(config(), slot)) {
     char value[4];
     std::snprintf(value, sizeof(value), "%02X",
       (int)std::clamp(config().parameterValues[slot] * 255.0 + 0.5, 0.0, 255.0));
@@ -404,18 +403,15 @@ static void openPluginSelection() {
 static void selectedParameterSlot(int index) {
   lastParameterSelections[config().pluginId] = index;
   refreshParameters();
-  if (popupSlot < 0 || popupSlot > config().parameterCount) return;
+  if (popupSlot < 0 || popupSlot >= CLAP_INSTRUMENT_PARAMETER_COUNT) return;
   EditHistoryScope history("CLAP parameter selection");
   if (!editHistoryCaptureModel(cInstrument)) return;
   if (index < 0) {
-    if (popupSlot >= config().parameterCount) return;
-    for (int i = popupSlot; i + 1 < config().parameterCount; ++i) {
-      config().parameterIds[i] = config().parameterIds[i + 1];
-      std::memcpy(config().parameterNames[i], config().parameterNames[i + 1],
-                  sizeof(config().parameterNames[i]));
-      config().parameterValues[i] = config().parameterValues[i + 1];
+    if (!clapParameterAssigned(config(), popupSlot)) {
+      screenSetup(&screenInstrument, cInstrument);
+      return;
     }
-    --config().parameterCount;
+    clapClearParameter(config(), popupSlot);
   } else {
     if (index >= (int)pluginParameters.size() || popupSlot == CLAP_INSTRUMENT_PARAMETER_COUNT) return;
     const auto& parameter = pluginParameters[index];
@@ -431,6 +427,7 @@ static void selectedParameterSlot(int index) {
         return;
       }
     }
+    clapExtendParameters(config(), popupSlot);
     config().parameterIds[popupSlot] = parameter.id;
     std::snprintf(config().parameterNames[popupSlot],
                   sizeof(config().parameterNames[popupSlot]), "%s", parameter.name.c_str());
@@ -441,7 +438,6 @@ static void selectedParameterSlot(int index) {
       ? parameter.value : parameter.default_value;
     config().parameterValues[popupSlot] = range > 0
       ? std::clamp((plainValue - parameter.min_value) / range, 0.0, 1.0) : 0.0;
-    if (popupSlot == config().parameterCount) ++config().parameterCount;
   }
   clapUpdateModulatableParameters(config(), pluginParameters);
   projectModified = 1;
@@ -456,7 +452,7 @@ static void cancelParameterSelection() {
 
 static void openParameterSelection(int slot) {
   refreshParameters();
-  if (!pluginAvailable || slot < 0 || slot > config().parameterCount ||
+  if (!pluginAvailable || slot < 0 ||
       slot >= CLAP_INSTRUMENT_PARAMETER_COUNT) return;
   popupSlot = slot;
   std::vector<uint32_t> excluded;
@@ -465,7 +461,7 @@ static void openParameterSelection(int slot) {
       excluded.push_back(config().adsrParameterIds[i]);
   parameterPicker.build(pluginParameters, excluded);
   const auto previous = lastParameterSelections.find(config().pluginId);
-  const auto selected = slot < config().parameterCount
+  const auto selected = clapParameterAssigned(config(), slot)
     ? parameterIndices.find(config().parameterIds[slot]) : parameterIndices.end();
   const int initial = selected != parameterIndices.end() ? (int)selected->second :
     previous != lastParameterSelections.end() ? previous->second : -1;
@@ -533,13 +529,14 @@ static int onInput(int down, int keys, int) {
       return 1;
     }
   } else if (row >= 4 && row < 10 &&
-      (screenInstrumentClap.cursorCol == 0 || screenInstrumentClap.cursorCol == 2)) {
+      (screenInstrumentClap.cursorCol == 0 || screenInstrumentClap.cursorCol == 2 ||
+       !clapParameterAssigned(config(), parameterSlot(screenInstrumentClap.cursorCol, row)))) {
     PopupEditInput input = popupEditInput(down, keys, &parameterButtonDown);
     if (input == PopupEditInput::hold) return 1;
     if (input == PopupEditInput::cycle) {
       refreshParameters();
       const int slot = parameterSlot(screenInstrumentClap.cursorCol, row);
-      if (slot >= config().parameterCount || !pluginAvailable) return 1;
+      if (!clapParameterAssigned(config(), slot) || !pluginAvailable) return 1;
       std::vector<uint32_t> excluded(config().parameterIds,
         config().parameterIds + config().parameterCount);
       for (int i = 0; i < CLAP_ADSR_PARAMETER_COUNT; ++i)
