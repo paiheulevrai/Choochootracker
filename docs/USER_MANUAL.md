@@ -932,7 +932,10 @@ read-only parameters are excluded. When selecting a plugin, ChooChooTracker auto
 Cutoff, Resonance, Attack, Decay, Sustain and Release by name. Cutoff and
 Resonance are selected controls; detected ADSR controls appear in a dedicated
 ADSR strip in the same style as other synths. You can replace, remove or add
-the other selected parameters. Removing one leaves its row empty instead of
+the other selected parameters. Press **EDIT** on an A, D, S or R label to
+assign or clear its plugin parameter; selecting a parameter already in the
+main grid or another ADSR slot moves it and keeps its value. Edit the adjacent
+value as usual. Removing a grid parameter leaves its row empty instead of
 moving the remaining controls. Sparse layouts require a version that supports
 empty CLAP parameter slots; older versions cannot open those layouts.
 They are available as **ENGINE** modulation
@@ -960,7 +963,8 @@ error rather than being truncated.
 
 CLAP effects are listed in the **CLAP** category of the Insert picker. Their
 selected parameters also use normalized `00-FF` values and can be edited in
-either insert column. Instrument and insert parameter pickers remember the
+either insert column. Empty and `Blank` placeholder parameters are omitted from
+the effect picker and parameter cycling. Instrument and insert parameter pickers remember the
 last browsed position for each plugin when adding another parameter; editing
 an existing selection opens at that parameter.
 On a selected parameter **name**, **EDIT + LEFT/RIGHT** switches to the
@@ -2176,8 +2180,9 @@ The FX selector filters this reference to common commands plus the group support
 
 The Mixer is the leftmost main screen. It displays CPU load and clipping warnings. A red `!` in the **CLIP** column marks the track whose dry signal pushed the mix beyond the safe range.
 
-The master meter shows the louder output channel after master processing. The
-track and master FX and EQ screens also show a peak meter: track meters follow
+The mixer shows the left and right master output peaks beside the **MASTER**
+label; **EQ** and **FX** open their respective master editors. The track and
+master FX and EQ screens show a horizontal peak meter: track meters follow
 the selected track after its processing, while master meters follow the final
 output. The red end of the meter indicates a level near full scale.
 
@@ -2198,7 +2203,7 @@ Tilt EQ processes the combined sound of all chord voices and Layer children on a
 track once, before the track's instrument EQ and inserts. This also applies to its
 low-setting overdrive; it is not applied separately to each note.
 
-On the master row, select **MASTER FX** to open the master effects. **EQ** opens the master three-band EQ; the EQ screen identifies it as `FE`, the number reserved for the master. It uses the same controls as an instrument EQ, but affects the complete mix. Select **LEVEL** to adjust the overall output volume from `001%` to `100%`. This is the same **Mix volume** setting found in Settings > Mixer and is saved for the device, so it is useful on consoles without a physical volume control.
+On the master row, select **FX** to open the master effects. **EQ** opens the master three-band EQ; the EQ screen identifies it as `FE`, the number reserved for the master. It uses the same controls as an instrument EQ, but affects the complete mix. Select **LEVEL** to adjust the overall output volume from `001%` to `100%`. This is the same **Mix volume** setting found in Settings > Mixer and is saved for the device, so it is useful on consoles without a physical volume control.
 
 During playback, the output limiter lowers sustained loud signals and isolated peaks, and removes DC offset. If a dense mix sounds quieter than expected, lower track levels or effect sends. Keep the console's own volume moderate when testing new sounds.
 

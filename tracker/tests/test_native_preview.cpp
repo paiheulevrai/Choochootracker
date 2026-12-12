@@ -72,19 +72,24 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "CLAP renders twelve controls inside the
     for (int col = 0; col < screenInstrumentClap.getColumnCount(row); ++col)
       screenInstrumentClap.drawField(col, row, CellState::normal);
   for (int row = 0; row < 6; ++row) {
-    CHECK(std::string(&mockGfxCells[7 + row][14], 2) == byteToHex(row + 1));
-    CHECK(std::string(&mockGfxCells[7 + row][30], 2) == byteToHex(row + 7));
+    CHECK(std::string(&mockGfxCells[7 + row][12], 2) == byteToHex(row + 1));
+    CHECK(std::string(&mockGfxCells[7 + row][29], 2) == byteToHex(row + 7));
+    CHECK(std::string(&mockGfxCells[7 + row][14], 3) == "   ");
   }
   CHECK(mockTextRight < 32);
   CHECK(mockEnvelopePreviewCount > 0);
   CHECK(mockEnvelopePreviewRows == 1);
   screenInstrumentClap.drawCursor(3, 9);
-  CHECK(mockCursorX == 30);
+  CHECK(mockCursorX == 29);
   CHECK(mockCursorY == 12);
   CHECK(mockCursorWidth == 2);
-  screenInstrumentClap.cursorRow = 10;
-  screenInstrumentClap.cursorCol = 0;
-  CHECK(screenInstrumentClap.onInput(1, keyEdit, 1) == 0);
+  CHECK(screenInstrumentClap.getColumnCount(10) == 8);
+  screenInstrumentClap.drawCursor(0, 10);
+  CHECK(mockCursorX == 6);
+  CHECK(mockCursorWidth == 1);
+  screenInstrumentClap.drawCursor(1, 10);
+  CHECK(mockCursorX == 7);
+  CHECK(mockCursorWidth == 2);
   screenInstrumentClap.cursorRow = screenInstrumentClap.cursorCol = 0;
 }
 
@@ -149,10 +154,38 @@ TEST_CASE("CLAP module picker filters hidden and read-only controls and restores
     (int)picker.items.size(), 3, nullptr, nullptr, false, nullptr, false, true);
   CHECK_FALSE(selectionPopupIsFullWidth());
   CHECK(selectionPopupCurrentValue() == 3);
+  screenSelectionPopup.fullRedraw();
+  for (int row = 1; row < 18; ++row) CHECK(mockGfxCells[row][18] == '|');
   screenSelectionPopup.onInput(1, keyLeft, 1);
   CHECK(selectionPopupCurrentValue() < -1);
   screenSelectionPopup.onInput(1, keyRight, 1);
   CHECK(selectionPopupCurrentValue() == 3);
+}
+
+TEST_CASE("CLAP effect picker hides blank placeholders without hiding named controls") {
+  std::vector<chipnomad::clap_host::Parameter> parameters(4);
+  parameters[0].name = "Blank";
+  parameters[1].name = "BLANK";
+  parameters[2].name = "";
+  parameters[3].name = "Blanket";
+  ClapParameterPicker picker;
+  picker.build(parameters, {}, true);
+  REQUIRE(picker.modules.count("General") == 1);
+  REQUIRE(picker.modules.at("General").size() == 1);
+  CHECK(picker.modules.at("General")[0].value == 3);
+  picker.build(parameters);
+  CHECK(picker.modules.at("General").size() == 4);
+}
+
+TEST_CASE("Two-panel separator does not overwrite collection loading status") {
+  const SelectionItem item{"Collection", 0, nullptr, 0, nullptr};
+  auto status = []() -> const char* { return "Reading a long preset loading status"; };
+  selectionPopupSetup("Presets", &item, 1, 0, nullptr, nullptr,
+    false, nullptr, true, false, status);
+  screenSelectionPopup.fullRedraw();
+  CHECK(std::string(mockGfxCells[2], 36) == "Reading a long preset loading status");
+  CHECK(mockGfxCells[1][18] == '|');
+  CHECK(mockGfxCells[3][18] == '|');
 }
 
 TEST_CASE("CLAP lane FX and modulation expose selected automatable or modulatable controls") {

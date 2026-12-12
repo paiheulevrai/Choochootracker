@@ -21,6 +21,12 @@ crossModulation:
   image: track-vocoder.png
   imageAlt: Braids CSAW modulation controls with track 1 as the audio source, OUTPUT destination and VOCODER mode
   caption: Track 1 supplies the voice; the vocoder shapes the synth on track 2.
+clap:
+  title: CLAP effects
+  description: Use installed CLAP effect plug-ins in the insert slots on Windows, macOS and Linux. Choose the parameters you need and arrange them alongside your other effects.
+  image: insert-clap.png
+  imageAlt: CLAP plug-in parameters in the track insert effect editor
+  caption: Shape a track with a CLAP insert effect.
 features:
   - title: 2 slots per track 
     items:

@@ -32,6 +32,7 @@ static std::string cachedPluginId;
 static std::string cachedPluginName;
 static bool pluginAvailable;
 static int popupSlot;
+static int popupAdsrSlot;
 static int pluginButtonDown;
 static int parameterButtonDown;
 
@@ -227,7 +228,7 @@ static void refreshParameters() {
 
 static int columns(int row) {
   if (row < 3) return instrumentCommonColumnCount(row);
-  if (row == 10) return CLAP_ADSR_PARAMETER_COUNT;
+  if (row == 10) return CLAP_ADSR_PARAMETER_COUNT * 2;
   return row == 3 ? 2 : 4;
 }
 
@@ -249,11 +250,11 @@ static void drawCursor(int col, int row) {
     return;
   }
   if (row == 10) {
-    instrumentCommonDrawVoicePostCursor(col, 9);
+    gfxCursor(6 + (col / 2) * 5 + (col % 2), 14, col % 2 ? 2 : 1);
     return;
   }
-  static const int x[] = {0, 14, 16, 30};
-  static const int width[] = {13, 2, 13, 2};
+  static const int x[] = {0, 12, 17, 29};
+  static const int width[] = {11, 2, 11, 2};
   gfxCursor(x[col], row + 3, width[col]);
 }
 
@@ -289,26 +290,29 @@ static void drawField(int col, int row, CellState state) {
   }
   if (row == 10) {
     static const char* labels[] = {"A", "D", "S", "R"};
-    static const int labelX[] = {6, 11, 16, 21};
-    static const int valueX[] = {7, 12, 17, 22};
-    fieldDrawLabel(labelX[col], 14, labels[col], state);
+    const int slot = col / 2;
+    const int labelX = 6 + slot * 5;
+    if (!(col % 2)) {
+      fieldDrawLabel(labelX, 14, labels[slot], state);
+      return;
+    }
     gfxSetFgColor(fieldValueColor(state));
-    if (config().adsrParameterMask & (1u << col)) {
+    if (config().adsrParameterMask & (1u << slot)) {
       char value[3];
       std::snprintf(value, sizeof(value), "%02X",
-        (int)std::clamp(config().adsrParameterValues[col] * 255.0 + 0.5, 0.0, 255.0));
-      gfxPrint(valueX[col], 14, value);
+        (int)std::clamp(config().adsrParameterValues[slot] * 255.0 + 0.5, 0.0, 255.0));
+      gfxPrint(labelX + 1, 14, value);
     } else {
-      gfxPrint(valueX[col], 14, "--");
+      gfxPrint(labelX + 1, 14, "--");
     }
     instrumentClapDrawEnvelopePreview();
     return;
   }
   const int slot = parameterSlot(col, row);
   const bool parameterNameColumn = col == 0 || col == 2;
-  const int x = col >= 2 ? (parameterNameColumn ? 16 : 30) :
-    (parameterNameColumn ? 0 : 14);
-  const int width = parameterNameColumn ? 13 : 2;
+  const int x = col >= 2 ? (parameterNameColumn ? 17 : 29) :
+    (parameterNameColumn ? 0 : 12);
+  const int width = parameterNameColumn ? 11 : 2;
   gfxClearRect(x, y, width, 1);
   if (parameterNameColumn) {
     const auto* parameter = selectedParameter(slot);
@@ -471,6 +475,74 @@ static void openParameterSelection(int slot) {
   screenSetup(&screenSelectionPopup, 0);
 }
 
+static void selectedAdsrParameter(int index) {
+  refreshParameters();
+  const int slot = popupAdsrSlot;
+  if (slot < 0 || slot >= CLAP_ADSR_PARAMETER_COUNT ||
+      index >= (int)pluginParameters.size()) return;
+  if (index < 0 && !(config().adsrParameterMask & (1u << slot))) {
+    screenSetup(&screenInstrument, cInstrument);
+    return;
+  }
+  EditHistoryScope history("CLAP ADSR mapping");
+  if (!editHistoryCaptureModel(cInstrument)) return;
+  if (index < 0) {
+    config().adsrParameterMask &= (uint8_t)~(1u << slot);
+    config().adsrParameterIds[slot] = 0;
+    config().adsrParameterValues[slot] = 0;
+  } else {
+    const auto& parameter = pluginParameters[index];
+    double value = (config().adsrParameterMask & (1u << slot)) &&
+                   config().adsrParameterIds[slot] == parameter.id
+      ? config().adsrParameterValues[slot] : normalizedParameterValue(parameter);
+    for (int i = 0; i < CLAP_ADSR_PARAMETER_COUNT; ++i) {
+      if (i != slot && (config().adsrParameterMask & (1u << i)) &&
+          config().adsrParameterIds[i] == parameter.id) {
+        value = config().adsrParameterValues[i];
+        config().adsrParameterMask &= (uint8_t)~(1u << i);
+        config().adsrParameterIds[i] = 0;
+        config().adsrParameterValues[i] = 0;
+        break;
+      }
+    }
+    for (int i = 0; i < config().parameterCount; ++i) {
+      if (clapParameterAssigned(config(), i) && config().parameterIds[i] == parameter.id) {
+        value = config().parameterValues[i];
+        clapClearParameter(config(), i);
+        break;
+      }
+    }
+    storeAdsrParameter(slot + 2, parameter, value);
+  }
+  config().adsrParameterMappingVersion = 1;
+  clapUpdateModulatableParameters(config(), pluginParameters);
+  projectModified = 1;
+  appPublishProjectEdit();
+  screenSetup(&screenInstrument, cInstrument);
+}
+
+static void openAdsrSelection(int slot) {
+  refreshParameters();
+  if (!pluginAvailable || slot < 0 || slot >= CLAP_ADSR_PARAMETER_COUNT) {
+    screenMessage(MESSAGE_TIME_ERROR, "Choose an available CLAP plugin first");
+    return;
+  }
+  popupAdsrSlot = slot;
+  std::vector<uint32_t> excluded;
+  for (const auto& parameter : pluginParameters)
+    if (!std::isfinite(parameter.min_value) || !std::isfinite(parameter.max_value) ||
+        parameter.max_value <= parameter.min_value)
+      excluded.push_back(parameter.id);
+  parameterPicker.build(pluginParameters, excluded);
+  const auto selected = (config().adsrParameterMask & (1u << slot))
+    ? parameterIndices.find(config().adsrParameterIds[slot]) : parameterIndices.end();
+  const int initial = selected != parameterIndices.end() ? (int)selected->second : -1;
+  selectionPopupSetup("CLAP ADSR / PARAMETER", parameterPicker.items.data(),
+                     (int)parameterPicker.items.size(), initial,
+                     selectedAdsrParameter, cancelPluginSelection, false, nullptr, false, true);
+  screenSetup(&screenSelectionPopup, 0);
+}
+
 static int editParameterValue(const chipnomad::clap_host::Parameter* parameter,
                              double current, CellEditAction action, double* updated) {
   if (!parameter || parameter->max_value <= parameter->min_value) return 0;
@@ -491,14 +563,15 @@ static int onEdit(int col, int row, CellEditAction action) {
   if (row < 3) return instrumentCommonOnEdit(col, row, action);
   refreshParameters();
   if (row == 10) {
-    if (col < 0 || col >= CLAP_ADSR_PARAMETER_COUNT ||
-        !(config().adsrParameterMask & (1u << col))) return 0;
-    const auto* parameter = parameterById(config().adsrParameterIds[col]);
-    double updated = config().adsrParameterValues[col];
+    if (col < 0 || col >= CLAP_ADSR_PARAMETER_COUNT * 2 || !(col % 2)) return 0;
+    const int slot = col / 2;
+    if (!(config().adsrParameterMask & (1u << slot))) return 0;
+    const auto* parameter = parameterById(config().adsrParameterIds[slot]);
+    double updated = config().adsrParameterValues[slot];
     if (!editParameterValue(parameter, updated, action, &updated)) return 0;
     EditHistoryScope history("CLAP ADSR parameter");
     if (!editHistoryCaptureModel(cInstrument)) return 0;
-    config().adsrParameterValues[col] = updated;
+    config().adsrParameterValues[slot] = updated;
     projectModified = 1;
     appPublishProjectEdit();
     screenFullRedraw(&screenInstrumentClap);
@@ -520,7 +593,14 @@ static int onEdit(int col, int row, CellEditAction action) {
 
 static int onInput(int down, int keys, int) {
   const int row = screenInstrumentClap.cursorRow;
-  if (row == 3) {
+  if (row == 10 && !(screenInstrumentClap.cursorCol % 2)) {
+    PopupEditInput input = popupEditInput(down, keys, &parameterButtonDown);
+    if (input == PopupEditInput::hold || input == PopupEditInput::cycle) return 1;
+    if (input == PopupEditInput::open) {
+      openAdsrSelection(screenInstrumentClap.cursorCol / 2);
+      return 1;
+    }
+  } else if (row == 3) {
     PopupEditInput input = popupEditInput(down, keys, &pluginButtonDown);
     if (input == PopupEditInput::hold) return 1;
     if (input == PopupEditInput::open) {

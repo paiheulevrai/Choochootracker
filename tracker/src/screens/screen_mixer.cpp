@@ -123,7 +123,7 @@ static void drawStatic(void) {
     gfxPrint(0, 0, "MIXER");
     gfxPrint(0, 2, "TRK"); gfxPrint(4, 2, "LVL"); gfxPrint(9, 2, "REV"); gfxPrint(14, 2, "DLY");
     gfxPrint(19, 2, "TLT"); gfxPrint(24, 2, "PAN"); gfxPrint(29, 2, "M"); gfxPrint(32, 2, "S");
-    gfxPrint(0, 12, "MASTER FX");
+    gfxPrint(0, 12, "MASTER");
     gfxPrint(20, 12, "LEVEL");
   } else if (mixerPage == 1) {
     gfxPrint(0, 0, beadsReverb() ? "BEADS REVERB" : "CLOUDS REVERB");
@@ -162,8 +162,8 @@ static void drawCursor(int col, int row) {
     static const int x[] = {4, 9, 14, 19, 24, 29, 32};
     static const int width[] = {2, 2, 2, 2, 2, 1, 1};
     if (row == PROJECT_MAX_TRACKS) {
-      static const int x[] = {0, 12, 26};
-      static const int width[] = {9, 2, 4};
+      static const int x[] = {10, 14, 26};
+      static const int width[] = {2, 2, 4};
       if (col >= 0 && col < 3) gfxCursor(x[col], 12, width[col]);
       return;
     }
@@ -198,8 +198,8 @@ static void drawField(int col, int row, CellState state) {
   gfxSetFgColor(state == CellState::focus ? appSettings.colorScheme.cursor : appSettings.colorScheme.textDefault);
   if (mixerPage == 0) {
     if (row == PROJECT_MAX_TRACKS) {
-      if (col == 0) gfxPrint(0, 12, "MASTER FX");
-      else if (col == 1) gfxPrint(12, 12, "EQ");
+      if (col == 0) gfxPrint(10, 12, "EQ");
+      else if (col == 1) gfxPrint(14, 12, "FX");
       else gfxPrintf(26, 12, "%03d%%", (int)(appSettings.mixVolume * 100.0f + .5f));
       return;
     }
@@ -258,12 +258,12 @@ static int onEdit(int col, int row, CellEditAction action) {
     if (row == PROJECT_MAX_TRACKS) {
       if (col == 0) {
         if (action != CellEditAction::tap) return 0;
-        screenInsertFXOpenMaster();
+        screenSetup(&screenInstrumentEQ, PROJECT_MASTER_EQ_BANK);
         return 1;
       }
       if (col == 1) {
         if (action != CellEditAction::tap) return 0;
-        screenSetup(&screenInstrumentEQ, PROJECT_MASTER_EQ_BANK);
+        screenInsertFXOpenMaster();
         return 1;
       }
       uint8_t value = (uint8_t)(appSettings.mixVolume * 100.0f + .5f);
@@ -342,9 +342,7 @@ static void draw(void) {
   if (mixerPage == 0) {
     for (int track = 0; track < chipnomadState->project.tracksCount; ++track)
       monitorDisplayDrawMeter(track, 2, 3 + track);
-    gfxSetFgColor(appSettings.colorScheme.textLabel);
-    gfxPrint(0, 11, "MASTER");
-    monitorDisplayDrawMasterHorizontalMeter(8, 11, 20);
+    monitorDisplayDrawMasterMeter(7, 12);
     drawAnalyzers();
     gfxClearRect(34, 12, 5, 1);
     if (chipnomadState->audioOverload) {

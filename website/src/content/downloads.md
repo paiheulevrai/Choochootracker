@@ -15,7 +15,7 @@ Get the app from the Releases page of our GitHub repository. Open the newest rel
 
 ## An instrument in progress
 
-This is **alpha software**. Features and sound engines are still evolving, and bugs or crashes can happen. Save often and keep backups of songs you care about.
+This is **beta software**. Features and sound engines are still evolving, and bugs or crashes can happen. Save often and keep backups of songs you care about.
 
 Found a bug? Please report it on GitHub or Discord! Every bug we fix spares hundreds of users a bit of misery!
 

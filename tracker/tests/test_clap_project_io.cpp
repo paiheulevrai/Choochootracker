@@ -3,12 +3,128 @@
 #include "project.h"
 #include "clap_host.h"
 #include "clap_preset_picker.h"
+#include "chipnomad_lib.h"
+#include "screen_instrument.h"
+#include "app_ui_mock.h"
 #include "external/clap/include/clap/ext/params.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <filesystem>
+
+TEST_CASE("CLAP instrument preset selection and ADSR remapping work in the editor") {
+  const char* previousPath = std::getenv("CLAP_PATH");
+  const std::string savedPath = previousPath ? previousPath : "";
+  const bool hadPath = previousPath != nullptr;
+  auto setPath = [](const char* value) {
+#ifdef _WIN32
+    _putenv_s("CLAP_PATH", value ? value : "");
+#else
+    if (value) setenv("CLAP_PATH", value, 1); else unsetenv("CLAP_PATH");
+#endif
+  };
+  struct Restore {
+    decltype(setPath)& set;
+    std::string path;
+    bool hadPath;
+    ChipNomadState* state;
+    const AppScreen* screen;
+    int instrument;
+    int modified;
+    ~Restore() {
+      chipnomadDestroy(chipnomadState);
+      chipnomadState = state;
+      currentScreen = screen;
+      cInstrument = instrument;
+      projectModified = modified;
+      set(hadPath ? path.c_str() : nullptr);
+    }
+  } restore{setPath, savedPath, hadPath, chipnomadState, currentScreen, cInstrument, projectModified};
+  const auto fixtureDirectory = std::filesystem::absolute(CLAP_TEST_PLUGIN_PATH).parent_path().u8string();
+  setPath(fixtureDirectory.c_str());
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  cInstrument = 0;
+  auto& instrument = chipnomadState->project.instruments[0];
+  REQUIRE(getInstrumentFunctions(InstrumentType::Clap).init(&instrument) == 0);
+  auto& config = instrument.chip.clap;
+  std::strcpy(config.pluginId, "org.choochootracker.preset-test");
+  config.parameterCount = 1;
+  config.parameterIds[0] = 10;
+  std::strcpy(config.parameterNames[0], "Cutoff");
+  config.adsrParameterMappingVersion = 1;
+  config.adsrParameterMask = 1;
+  config.adsrParameterIds[0] = 20;
+  screenInstrumentClap.drawStatic();
+  auto press = [](int key) {
+    screenSelectionPopup.onInput(1, key, 1);
+    screenSelectionPopup.onInput(0, key, 1);
+  };
+  auto open = [](int row, int col) {
+    screenInstrumentClap.cursorRow = row;
+    screenInstrumentClap.cursorCol = col;
+    screenInstrumentClap.onInput(1, keyEdit, 1);
+    screenInstrumentClap.onInput(0, 0, 1);
+  };
+  open(3, 1);
+  REQUIRE(currentScreen == &screenSelectionPopup);
+  CHECK(selectionPopupCurrentValue() == 0);
+  press(keyEdit);
+  REQUIRE(currentScreen == &screenInstrument);
+  CHECK(config.stateSize > 0);
+  CHECK(config.parameterValues[0] == doctest::Approx(0.75));
+  CHECK(config.adsrParameterValues[0] == doctest::Approx(0.25));
+
+  open(10, 0);
+  REQUIRE(currentScreen == &screenSelectionPopup);
+  press(keyLeft);
+  press(keyDown);
+  press(keyRight);
+  press(keyEdit);
+  REQUIRE(currentScreen == &screenInstrument);
+  CHECK(config.adsrParameterIds[0] == 10);
+  CHECK(config.adsrParameterValues[0] == doctest::Approx(0.75));
+  CHECK(config.parameterCount == 0);
+  CHECK(config.modulatableAdsrMask == 1);
+
+  open(10, 2);
+  REQUIRE(currentScreen == &screenSelectionPopup);
+  press(keyDown);
+  press(keyRight);
+  press(keyEdit);
+  CHECK(config.adsrParameterIds[1] == 20);
+  CHECK(config.adsrParameterMask == 3);
+  CHECK(screenInstrumentClap.onEdit(3, 10, CellEditAction::increase) == 1);
+  const double attackValue = config.adsrParameterValues[1];
+  open(10, 4);
+  REQUIRE(currentScreen == &screenSelectionPopup);
+  press(keyDown);
+  press(keyRight);
+  press(keyEdit);
+  CHECK(config.adsrParameterMask == 5);
+  CHECK(config.adsrParameterIds[2] == 20);
+  CHECK(config.adsrParameterValues[2] == doctest::Approx(attackValue));
+
+  open(10, 0);
+  REQUIRE(currentScreen == &screenSelectionPopup);
+  press(keyLeft);
+  press(keyUp);
+  press(keyUp);
+  press(keyEdit);
+  CHECK(config.adsrParameterMask == 4);
+  CHECK(config.modulatableAdsrMask == 4);
+  auto loaded = std::make_unique<Project>();
+  projectInit(loaded.get());
+  const char* path = "build/tests/clap-remapped-adsr.cni";
+  REQUIRE(instrumentSave(&chipnomadState->project, path, 0) == 0);
+  REQUIRE(instrumentLoad(loaded.get(), path, 0) == 0);
+  CHECK(loaded->instruments[0].chip.clap.adsrParameterMask == 4);
+  CHECK(loaded->instruments[0].chip.clap.adsrParameterIds[2] == 20);
+  projectFree(loaded.get());
+  std::remove(path);
+}
 
 TEST_CASE("CLAP instrument and insert configuration survives project save/load") {
   fillFXNames();

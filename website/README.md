@@ -61,6 +61,8 @@ Convert only the required BMPs to lossless 640 × 480 PNGs; retain the other
 source images. Fatty uses `IDEColorThemes/GruvLight.cth`, DigiSophie uses
 `IDEColorThemes/MatchaDark.cth`, and the vocoder uses
 `IDEColorThemes/TokyoNightDark.cth`, distinct from the existing homepage themes.
+The CLAP instrument and effect screenshots show SubForge and BYOD with
+`IDEColorThemes/MonokaiProDark.cth` and `IDEColorThemes/AtomOneDark.cth`.
 
 The `unifont` dependency is held at 0.7.4 because 0.7.5 pulls in Undici 8,
 which requires Node 22.19. The website does not use Astro's experimental
@@ -101,7 +103,7 @@ To validate production metadata locally without rebuilding WebAssembly, run
 
 Downloads currently link to the releases list, which includes prereleases.
 GitHub's `/releases/latest` shortcut excludes prereleases, so it is unsuitable
-as the sole alpha download link. No version number is hard-coded here.
+as the sole beta download link. No version number is hard-coded here.
 
 Browser projects do not automatically migrate from the Vercel origin; the
 downloads page explains export/import. The existing Vercel deployment is not

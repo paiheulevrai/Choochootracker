@@ -147,7 +147,6 @@ static void fullRedraw() {
   gfxClear();
   gfxSetFgColor(appSettings.colorScheme.textTitles);
   gfxPrint(0, 0, title);
-  if (!fullWidth) gfxPrint(18, 1, "|");
   if(collectionLayout){drawIcon(true,0,1);gfxPrint(2,1,"COLLECTION");drawIcon(false,20,1);gfxPrint(22,1,"PRESET");}
   if (onStatus) {
     statusText=onStatus();
@@ -157,6 +156,11 @@ static void fullRedraw() {
   const SelectionItem* category = currentCategory();
   const bool rootHelper = !collectionLayout && activePanel == 0 && category->helper &&
     (fullWidth || !category->childCount);
+  if (!fullWidth) {
+    gfxSetFgColor(appSettings.colorScheme.textTitles);
+    for (int row = 1; row < (rootHelper ? 15 : 18); ++row)
+      if (row != 2 || !onStatus) gfxPrint(18, row, "|");
+  }
   // Eight track previews occupy rows 3..10 on the SoundFont screen. Keep the
   // selected name on row 11, where it can use the full width of its panel.
   int categoryStart = collectionLayout ? std::max(0,categoryIndex-14) : std::max(0,categoryIndex-7);

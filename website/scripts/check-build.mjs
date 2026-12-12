@@ -29,9 +29,14 @@ assert.equal(website?.name, 'ChooChooTracker', 'Homepage: explicit site name');
 assert.equal(website.url, process.env.CF_PAGES === '1'
   ? 'https://choochootracker.pages.dev/'
   : `https://${repository.split('/')[0]}.github.io${base}`, 'Homepage: canonical site URL');
-for (const name of ['Fatty', 'DigiSophie']) {
+for (const name of ['Fatty', 'DigiSophie', 'CLAP instruments']) {
   assert(homepage.includes(`<h3>${name}</h3>`), `Homepage: ${name} engine card`);
 }
+const downloads = await readFile(new URL('downloads/index.html', dist), 'utf8');
+assert(homepage.includes('>Beta</span>'), 'Homepage: beta badge');
+assert(downloads.includes('Beta software') && downloads.includes('latest beta'), 'Downloads: beta release');
+assert(!/\balpha\b/i.test(homepage) && !/\balpha\b/i.test(downloads), 'Presentation pages: no alpha release labels');
+assert(homepage.includes('<h3>CLAP effects</h3>'), 'Homepage: CLAP effects feature');
 assert(homepage.includes('A modular sound-design playground in a portable tracker'), 'Homepage: cross-modulation feature');
 assert(homepage.includes('OUTPUT destination and VOCODER mode'), 'Homepage: vocoder screenshot description');
 const modulationHeading = homepage.indexOf('Four modulation slots per instrument');
@@ -39,7 +44,7 @@ assert(modulationHeading >= 0 && modulationHeading < homepage.indexOf('A modular
 for (const source of ['ADSR and AHD envelopes', 'LFOs with multiple shapes', 'tempo-synced cycles', 'Joystick control']) {
   assert(homepage.includes(source), `Homepage: modulation source ${source}`);
 }
-for (const image of ['engine-fatty', 'engine-digisophie', 'modulation', 'track-vocoder']) {
+for (const image of ['engine-fatty', 'engine-digisophie', 'modulation', 'track-vocoder', 'engine-clap', 'insert-clap']) {
   const path = `homepage-screenshots/${image}.png`;
   assert(homepage.includes(`src="${base}${path}"`), `Homepage: visible ${image} screenshot`);
   const png = await readFile(new URL(path, dist));

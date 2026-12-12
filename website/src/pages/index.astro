@@ -23,7 +23,7 @@ const homeShots = `${base}/homepage-screenshots`;
       <p class="eyebrow">{hero.eyebrow}</p><img class="hero-logo" src={siteLogo.src} width="112" height="112" alt="" /><h1>{hero.title}</h1><p class="tagline">{hero.tagline}</p>
       <div class="opening-description"><Intro /></div>
       <div class="actions"><a class="button primary" href={`${base}/play/`}>Launch web app ↗</a><a class="button secondary" href={`${base}/downloads/`}>Download</a></div>
-      <p class="alpha"><span class="badge">Alpha</span> Free and open source. Save often. Choo choo.</p>
+      <p class="beta"><span class="badge">Beta</span> Free and open source. Save often. Choo choo.</p>
       <div class="screen-stage" aria-label="Song arrangement, synthesis and mixing in ChooChooTracker">
         {hero.openingScreens.map(screen => <figure class={`stage-${screen.position}`}><a href={`${homeShots}/${screen.image}`}><img src={`${homeShots}/${screen.image}`} alt={screen.alt} width="640" height="480" fetchpriority={screen.position === 'main' ? 'high' : undefined} /></a><figcaption>{screen.caption}</figcaption></figure>)}
       </div>
@@ -53,7 +53,7 @@ const homeShots = `${base}/homepage-screenshots`;
     </section>
     <section id="effects" class="sound-workbench wrap" aria-labelledby="effects-title">
       <header><p class="eyebrow">{effects.eyebrow}</p><h2 id="effects-title">{effects.title}</h2></header>
-      {[effects.modulation, effects.crossModulation].map(feature => <div class="cross-modulation sound-features">
+      {[effects.modulation, effects.crossModulation, effects.clap].map(feature => <div class="cross-modulation sound-features">
         <div class="sound-description"><h3>{feature.title}</h3><p>{feature.description}</p>{'sources' in feature && <ul>{feature.sources.map(source => <li>{source}</li>)}</ul>}</div>
         <figure>
           <a class="engine-capture" href={`${homeShots}/${feature.image}`}><img src={`${homeShots}/${feature.image}`} alt={feature.imageAlt} width="640" height="480" loading="lazy" /></a>

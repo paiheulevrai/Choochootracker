@@ -26,15 +26,15 @@ int monitorMeterHeight(float peak, int height) {
   return std::max(0, std::min(height, (int)ceilf((db + 48.0f) * height / 48.0f)));
 }
 
-void monitorDisplayDrawMeter(int track, int col, int row) {
-  if (track < 0 || track >= PROJECT_MAX_TRACKS || !sized(meter, 2, 1)) return;
+static void drawStereoMeter(float leftPeak, float rightPeak, int col, int row) {
+  if (!sized(meter, 2, 1)) return;
   const auto cs = appSettings.colorScheme;
   gfxSetBgColor(cs.background);
   gfxClearRect(col, row, 2, 1);
   const int w = meter->widthPixels, h = meter->heightPixels;
   for (int channel = 0; channel < 2; ++channel) for (int band = 0; band < 3; ++band) {
     gfxBitmapClear(meter);
-    const int pixels = monitorMeterHeight(monitorDisplayTrackPeak(track, channel), h - 2);
+    const int pixels = monitorMeterHeight(channel ? rightPeak : leftPeak, h - 2);
     for (int level = 0; level < pixels; ++level) {
       int zone = level >= (h - 2) * 15 / 16 ? 2 : level >= (h - 2) * 3 / 4 ? 1 : 0;
       if (zone != band) continue;
@@ -46,6 +46,15 @@ void monitorDisplayDrawMeter(int track, int col, int row) {
     gfxSetFgColor(band == 2 ? 0xff0000 : band == 1 ? cs.textTitles : cs.textInfo);
     gfxDrawBitmap(meter, col, row);
   }
+}
+
+void monitorDisplayDrawMeter(int track, int col, int row) {
+  if (track < 0 || track >= PROJECT_MAX_TRACKS) return;
+  drawStereoMeter(monitorDisplayTrackPeak(track, 0), monitorDisplayTrackPeak(track, 1), col, row);
+}
+
+void monitorDisplayDrawMasterMeter(int col, int row) {
+  drawStereoMeter(monitorDisplayMasterPeak(0), monitorDisplayMasterPeak(1), col, row);
 }
 
 // Horizontal 1-row meter for the audio input settings screen. Same 48 dB /

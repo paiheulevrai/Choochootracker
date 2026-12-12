@@ -5,21 +5,30 @@
 #include "selection_popup.h"
 #include "external/clap/include/clap/ext/params.h"
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <string>
 #include <vector>
+
+inline bool clapBlankParameter(const chipnomad::clap_host::Parameter& parameter) {
+  std::string name = parameter.name;
+  std::transform(name.begin(), name.end(), name.begin(),
+    [](unsigned char ch) { return (char)std::tolower(ch); });
+  return name.empty() || name == "blank";
+}
 
 struct ClapParameterPicker {
   std::map<std::string, std::vector<SelectionItem>> modules;
   std::vector<SelectionItem> items;
 
   void build(const std::vector<chipnomad::clap_host::Parameter>& parameters,
-             const std::vector<uint32_t>& excluded = {}) {
+             const std::vector<uint32_t>& excluded = {}, bool hideBlank = false) {
     items.clear();
     modules.clear();
     for (int i = 0; i < (int)parameters.size(); ++i) {
       const auto& parameter = parameters[i];
       if ((parameter.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY)) ||
+          (hideBlank && clapBlankParameter(parameter)) ||
           std::find(excluded.begin(), excluded.end(), parameter.id) != excluded.end())
         continue;
       modules[parameter.module.empty() ? "General" : parameter.module].push_back(

@@ -420,7 +420,7 @@ static void openClapParameterPicker(int chainSlot, int slot) {
       slot >= CLAP_SELECTED_PARAMETER_COUNT) return;
   popupSlot = chainSlot;
   parameterPopupSlot = slot;
-  clapParameterPicker.build(clapParameters[chainSlot]);
+  clapParameterPicker.build(clapParameters[chainSlot], {}, true);
   int initial = selectedClapParameterIndex(c, slot);
   const auto previous = lastClapParameterSelections.find(c.clap.pluginId);
   if (!clapParameterAssigned(c.clap, slot) && previous != lastClapParameterSelections.end())
@@ -570,6 +570,8 @@ static int onInput(int down, int keys, int taps) {
       if (!clapParameterAssigned(c.clap, slot) || !clapPluginAvailable[chainSlot]) return 1;
       std::vector<uint32_t> excluded(c.clap.parameterIds,
         c.clap.parameterIds + c.clap.parameterCount);
+      for (const auto& parameter : clapParameters[chainSlot])
+        if (clapBlankParameter(parameter)) excluded.push_back(parameter.id);
       const int next = chipnomad::clap_host::adjacent_parameter_index(
         clapParameters[chainSlot], c.clap.parameterIds[slot],
         (keys & keyLeft) ? -1 : 1, excluded);
@@ -643,10 +645,8 @@ static void setup(int) {
   if (!master && *pSongTrack >= chipnomadState->project.tracksCount) *pSongTrack = 0;
 }
 static void draw() {
-  gfxSetFgColor(appSettings.colorScheme.textLabel);
-  gfxPrint(0, 1, master ? "MASTER" : "TRACK");
-  if (master) monitorDisplayDrawMasterHorizontalMeter(8, 1, 20);
-  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 8, 1, 20);
+  if (master) monitorDisplayDrawMasterHorizontalMeter(0, 1, 20);
+  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 0, 1, 20);
   // Releasing all buttons clears untimed app messages. Restore the selected
   // field's context here, leaving nonempty notices alone until they expire.
   if (!screenGetActiveMessage()[0]) hint(data.cursorCol, data.cursorRow);
