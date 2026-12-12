@@ -226,6 +226,7 @@ void charEditRedraw(void);
 int editFX(CellEditAction action, FXCell* fx, FXCell* lastFX, int isTable, uint8_t instrumentIdx);
 void selectInstrumentFX(FXCell* fx, FXId selected, uint8_t instrumentIdx);
 int editFXValue(CellEditAction action, FXCell* fx, FXCell* lastFX, int isTable, uint8_t instrumentIdx);
+void randomizeFXValue(FXCell* fx, uint8_t instrumentIdx);
 int fxEditInput(int keys, int tapCount, FXCell* fx, FXCell* lastFX);
 #ifdef TEST
 // Legacy test fixtures use byte pairs; production callers use FXCell.
