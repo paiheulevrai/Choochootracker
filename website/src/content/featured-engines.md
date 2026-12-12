@@ -39,9 +39,9 @@ engines:
     image: engine-soundfont.png
     description: Revive the SoundBlaster GM MIDI glorious era. If you know, you know.
   - name: CLAP instruments
-    category: Plug-ins for desktop
+    category: External plug-ins
     image: engine-clap.png
-    description: Bring your installed CLAP instruments into the tracker. Choose and arrange their controls, map envelopes and modulate parameters on Windows, macOS and Linux.
+    description: Bring your installed CLAP instruments into the tracker. Choose and arrange their controls, map envelopes and modulate parameters on Windows, macOS and Linux (including handheld consoles with compatible plug-ins).
   - name: MME
     category: Digital synthesis
     image: engine-mme.png

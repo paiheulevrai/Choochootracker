@@ -37,6 +37,7 @@ assert(homepage.includes('>Beta</span>'), 'Homepage: beta badge');
 assert(downloads.includes('Beta software') && downloads.includes('latest beta'), 'Downloads: beta release');
 assert(!/\balpha\b/i.test(homepage) && !/\balpha\b/i.test(downloads), 'Presentation pages: no alpha release labels');
 assert(homepage.includes('<h3>CLAP effects</h3>'), 'Homepage: CLAP effects feature');
+assert.equal((homepage.match(/including handheld consoles with compatible plug-ins/g) || []).length, 2, 'Homepage: handheld CLAP availability in both sections');
 assert(homepage.includes('A modular sound-design playground in a portable tracker'), 'Homepage: cross-modulation feature');
 assert(homepage.includes('OUTPUT destination and VOCODER mode'), 'Homepage: vocoder screenshot description');
 const modulationHeading = homepage.indexOf('Four modulation slots per instrument');

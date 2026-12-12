@@ -23,7 +23,7 @@ crossModulation:
   caption: Track 1 supplies the voice; the vocoder shapes the synth on track 2.
 clap:
   title: CLAP effects
-  description: Use installed CLAP effect plug-ins in the insert slots on Windows, macOS and Linux. Choose the parameters you need and arrange them alongside your other effects.
+  description: Use installed CLAP effect plug-ins in the insert slots on Windows, macOS and Linux (including handheld consoles with compatible plug-ins). Choose the parameters you need and arrange them alongside your other effects.
   image: insert-clap.png
   imageAlt: CLAP plug-in parameters in the track insert effect editor
   caption: Shape a track with a CLAP insert effect.
