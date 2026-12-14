@@ -55,14 +55,14 @@ Make music on the move. Sequence, experiment, perform, and don't miss your stop.
 
 ## 🚧 Project status
 
-**Alpha — actively developed**
+**Beta — debugging and stabilization**
 
-ChooChooTracker is functional and capable of producing complete musical projects, but development is ongoing.
+ChooChooTracker is functional, has all the features, and bug reports have become rare despite people still downloading the app.
 
 - Occasional bugs and crashes may occur.
-- Features and workflows are still evolving.
+- Features and workflows should be stable now.
 - Sound engines and effects may receive further improvements.
-- Look may change.
+- Look may evolve.
 
 Save regularly and keep backups of your projects.
 
