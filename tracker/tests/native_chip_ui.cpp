@@ -16,6 +16,7 @@
 #include "screen_export.h"
 #include "midi/smf_file.h"
 #include "screen_groovebox.h"
+#include "screen_compact.h"
 #include "corelib_font.h"
 #include "corelib_gfx.h"
 #include "screens.h"
@@ -110,6 +111,13 @@ static void appChord(int modifier, int button) {
   appButton(button, true);
   appButton(button, false);
   if (modifier) appButton(modifier, false);
+  if (!modifier && button == keyEdit &&
+      (currentScreen == &screenPhrase || currentScreen == &screenCompact)) {
+    MainLoopEventData tick = {};
+    tick.type = MainLoopEvent::tick;
+    for (int i = 0; i <= appSettings.doubleTapFrames; ++i) appOnEvent(tick);
+    appDraw();
+  }
 }
 static void useTheme(const std::string& filename) {
   const std::string path = "themes/" + filename;
@@ -368,6 +376,108 @@ int main(int argc,char** argv){
   if(argc!=2&&argc!=3) return 1;
   setvbuf(stdout, nullptr, _IONBF, 0);
   output=argv[1];initDefaultAppSettings();appSettings.screenWidth=640;appSettings.screenHeight=480;fontSetCurrent(fontGetDefault());require(!gfxSetup(&appSettings.screenWidth,&appSettings.screenHeight),"SDL dummy setup");
+  if(argc==3 && !strcmp(argv[2],"--compact-notes-only")) {
+    chipnomadState = chipnomadCreate();
+    require(chipnomadState != nullptr, "compact state");
+    projectFree(&chipnomadState->project);
+    projectInitAY(&chipnomadState->project);
+    auto& p = chipnomadState->project;
+    p.tracksCount = 8;
+    for (int track = 0; track < 8; ++track) {
+      p.song[0][track] = track;
+      int bars = track == 1 ? 2 : 4;
+      for (int bar = 0; bar < bars; ++bar) {
+        int phrase = track * 4 + bar;
+        p.chains[track].rows[bar].phrase = phrase;
+        p.phrases[phrase].rows[0].note = 48 + track;
+        p.phrases[phrase].rows[0].instrument = 0;
+        p.phrases[phrase].rows[0].volume = 100;
+      }
+    }
+    p.phrases[0].rows[0].fx[0] = {FX_ID_EMPTY, 7};
+    chipnomadInitChips(chipnomadState, 48000, nullptr);
+    screensInitAll();
+    canonicalSimplifiedActive = false;
+    grooveboxEditorActive = false;
+    *pSongRow = 0; *pSongTrack = 0; *pChainRow = 0;
+    screenSetup(&screenPhrase, -2);
+    appDraw();
+    editHistoryClear();
+    projectModified = 0;
+    const auto original = std::make_unique<Project>(p);
+    auto doubleEdit = [&]() {
+      appResetInputState();
+      appButton(keyEdit, true); appButton(keyEdit, false);
+      appButton(keyEdit, true); appButton(keyEdit, false);
+    };
+    doubleEdit();
+    require(currentScreen == &screenCompact, "double EDIT opens compact notes");
+    require(!memcmp(original.get(), &p, sizeof(Project)) && !projectModified &&
+      !editHistoryCanUndo(), "zoom does not edit, allocate or dirty the song");
+    require(chipnomadGetPlaybackStatus(chipnomadState)->tracks[0].mode == PlaybackMode::stopped,
+      "double EDIT does not audition");
+    capture("compact-eight-tracks");
+    require(compactTrackLength(&p, 0, 0) == 4 &&
+      compactTrackLength(&p, 0, 1) == 2, "independent structural lengths");
+    require(compactPhraseAt(&p, 0, 1, 32) == -1 &&
+      compactPhraseAt(&p, 0, 0, 63) == 3, "short track ends, long track spans 64 lines");
+    for (int i = 0; i < 17; ++i) appChord(0, keyDown);
+    appChord(0, keyRight);
+    doubleEdit();
+    require(currentScreen == &screenPhrase && *pSongTrack == 1 && *pChainRow == 1,
+      "compact zoom resolves exact track and bar");
+    int x, y, width;
+    gfxGetCursor(&x, &y, &width);
+    require(x == 3 && y == 4, "compact row 17 opens detailed step 1");
+    doubleEdit();
+    require(currentScreen == &screenCompact, "double EDIT zooms out again");
+    for (int i = 0; i < 15; ++i) appChord(0, keyDown);
+    const auto beforeTail = std::make_unique<Project>(p);
+    doubleEdit();
+    require(currentScreen == &screenCompact && !memcmp(beforeTail.get(), &p, sizeof(Project)),
+      "zoom at short track end stays put without extension");
+    require(!phraseScreenEditNotes({{0, 0, CellEditAction::increase},
+      {1, 32, CellEditAction::increase}}) &&
+      !memcmp(beforeTail.get(), &p, sizeof(Project)), "multi-edit refuses an invalid tail atomically");
+    *pSongTrack = 0;
+    compactScreenOpen(1);
+    appDraw();
+    appResetInputState();
+    appButton(keyEdit, true); appButton(keyEdit, false);
+    require(p.phrases[0].rows[1].note == EMPTY_VALUE_8, "single EDIT waits for double-tap window");
+    MainLoopEventData tick = {};
+    tick.type = MainLoopEvent::tick;
+    for (int i = 0; i <= appSettings.doubleTapFrames; ++i) appOnEvent(tick);
+    appDraw();
+    require(p.phrases[0].rows[1].note != EMPTY_VALUE_8, "expired single EDIT inserts once");
+    appChord(0, keyDown);
+    appResetInputState();
+    appButton(keyEdit, true); appButton(keyEdit, false);
+    appResetInputState();
+    for (int i = 0; i <= appSettings.doubleTapFrames; ++i) appOnEvent(tick);
+    appDraw();
+    require(p.phrases[0].rows[2].note == EMPTY_VALUE_8, "focus/input reset cancels delayed entry");
+    appResetInputState();
+    editHistoryClear();
+    require(phraseScreenEditNotes({{0, 0, CellEditAction::increase}}), "edit a compact note");
+    require(p.phrases[0].rows[0].note == 49 && p.phrases[0].rows[0].instrument == 0 &&
+      p.phrases[0].rows[0].volume == 100 && p.phrases[0].rows[0].fx[0].value == 7,
+      "note edit preserves instrument, volume and FX");
+    require(editHistoryUndo() && p.phrases[0].rows[0].note == 48, "compact edit undo");
+    require(editHistoryRedo() && p.phrases[0].rows[0].note == 49, "compact edit redo");
+    p.chains[0].rows[1].phrase = 0;
+    canonicalSimplifiedActive = true;
+    editHistoryClear();
+    require(phraseScreenEditNotes({{0, 16, CellEditAction::increase}}),
+      "Simplified edits a shared bar");
+    require(p.chains[0].rows[1].phrase != 0 && p.phrases[0].rows[0].note == 49,
+      "Simplified isolates only the edited reference");
+    canonicalSimplifiedActive = false;
+    chipnomadDestroy(chipnomadState); chipnomadState = nullptr;
+    gfxCleanup(); SDL_Quit();
+    puts("PASS: compact notes, exact zoom, track ends, field preservation, undo and isolation.");
+    return 0;
+  }
   if(argc==3 && !strcmp(argv[2],"--midi-export-only")) {
     namespace fs = std::filesystem;
     chipnomadState = chipnomadCreate();

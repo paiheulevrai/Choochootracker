@@ -2,6 +2,7 @@
 #include "mocks/app_ui_mock.h"
 #include <cstring>
 
+extern const AppScreen randomFillScreenPhrase;
 #define screenPhrase randomFillScreenPhrase
 #define phraseScreenRecordMidi randomFillRecordMidi
 #define phraseScreenMidiInstrument randomFillMidiInstrument
