@@ -412,6 +412,15 @@ int main(int argc,char** argv){
     };
     doubleOpt();
     require(currentScreen == &screenCompact, "double OPT opens compact notes");
+    require(screenTouchTap(33, 3), "eighth compact track remains touchable");
+    appDraw();
+    int compactX, compactY, compactWidth;
+    gfxGetCursor(&compactX, &compactY, &compactWidth);
+    require(compactX == 31 && compactWidth == 3 && *pSongTrack == 7,
+      "eighth compact track fits beside the sidebar");
+    require(!screenTouchTap(34, 3), "sidebar does not select compact notes");
+    require(screenTouchTap(3, 3), "first compact track remains touchable");
+    appDraw();
     appChord(keyShift, keyRight);
     require(currentScreen == &screenInstrument, "compact opens instrument");
     appChord(keyShift, keyLeft);

@@ -139,7 +139,7 @@ static void drawPiano() {
 void pianoDisplayDraw(void) {
   if (!chipnomadState) return;
   if (currentScreen == &screenSong || currentScreen == &screenChain ||
-      currentScreen == &screenPhrase || currentScreen == &screenTable ||
+      currentScreen == &screenPhrase || currentScreen == &screenCompact || currentScreen == &screenTable ||
       currentScreen == &screenInstrument || currentScreen == &screenInstrumentPool ||
       currentScreen == &screenModulation || currentScreen == &screenMixer ||
       currentScreen == &screenGroove || currentScreen == &screenSettings ||

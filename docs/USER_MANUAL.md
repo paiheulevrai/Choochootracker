@@ -853,6 +853,7 @@ On the Phrase/Pattern screen's **note column**, double-tap **OPT** to see
 eight tracks side by side. Double-tap **OPT** again to zoom into the selected
 note in the full editor. The track, bar, step and compact scroll position are
 preserved. Double-tapping does not enter a note or start an audition.
+The usual track monitor, screen map and piano remain visible on the right.
 The last zoom mode is remembered during the session when returning from
 another screen.
 

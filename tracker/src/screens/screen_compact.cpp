@@ -49,9 +49,9 @@ static int rowCount() {
 
 static void drawStatic() {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
-  gfxPrint(0, 0, "NOTES");
+  gfxPrint(0, 0, "PHRASES");
   gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrint(23, 0, "OPT x2: zoom");
+  gfxPrint(21, 0, "OPT x2: zoom");
 }
 
 static void drawField(int track, int row, CellState state) {
@@ -68,7 +68,7 @@ static void drawField(int track, int row, CellState state) {
       playing->mode != PlaybackMode::phraseRow && playing->songRow == *pSongRow &&
       playing->chainRow * 16 + playing->phraseRow == row)
     gfxSetFgColor(appSettings.colorScheme.playMarkers);
-  gfxPrint(4 + track * 4, 3 + row - grid.topRow, text);
+  gfxPrint(compactTrackStart + track * compactTrackStride, 3 + row - grid.topRow, text);
 }
 
 static void drawRowHeader(int row, CellState state) {
@@ -76,22 +76,23 @@ static void drawRowHeader(int row, CellState state) {
   const auto cs = appSettings.colorScheme;
   gfxSetFgColor(state == CellState::focus ? cs.cursor :
     row % 4 == 0 ? cs.textTitles : cs.textInfo);
-  gfxPrintf(0, 3 + row - grid.topRow, "%02X%s", row, row % 16 == 0 ? "|" : " ");
+  if (row >= 256) gfxPrintf(0, 3 + row - grid.topRow, "%03X", row);
+  else gfxPrintf(0, 3 + row - grid.topRow, "%02X%s", row, row % 16 == 0 ? "|" : " ");
 }
 
 static void drawColHeader(int track, CellState state) {
   gfxSetFgColor(state == CellState::focus ?
     appSettings.colorScheme.cursor : appSettings.colorScheme.textInfo);
-  gfxPrintf(4 + track * 4, 2, "T%d ", track + 1);
+  gfxPrintf(compactTrackStart + track * compactTrackStride, 2, "T%d ", track + 1);
 }
 
 static void drawCursor(int track, int row) {
-  gfxCursor(4 + track * 4, 3 + row - grid.topRow, 3);
+  gfxCursor(compactTrackStart + track * compactTrackStride, 3 + row - grid.topRow, compactTrackWidth);
 }
 
 static void drawSelection(int firstTrack, int firstRow, int lastTrack, int lastRow) {
-  gfxRect(4 + firstTrack * 4, 3 + firstRow - grid.topRow,
-    (lastTrack - firstTrack) * 4 + 3, lastRow - firstRow + 1);
+  gfxRect(compactTrackStart + firstTrack * compactTrackStride, 3 + firstRow - grid.topRow,
+    (lastTrack - firstTrack) * compactTrackStride + compactTrackWidth, lastRow - firstRow + 1);
 }
 
 static void fullRedraw() {

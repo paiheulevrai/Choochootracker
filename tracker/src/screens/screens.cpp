@@ -46,7 +46,6 @@ static int pendingScreenInput;
 
 void drawScreenMap() {
   ScreenOverlayCoordinates overlay;
-  if (currentScreen == &screenCompact) return;
   // Native preset lists use the popup area through the footer.
   if (currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC) return;
   const static int smY = 15;
@@ -74,7 +73,8 @@ void drawScreenMap() {
     gfxPrint(mixerX, smY + 2, "D");
   } else if (currentScreen == &screenSong || projectScreen || currentScreen == &screenSettings) {
     gfxPrint(songX, smY, "P");
-  } else if (currentScreen == &screenPhrase || currentScreen == &screenGroove) {
+  } else if (currentScreen == &screenPhrase || currentScreen == &screenCompact ||
+             currentScreen == &screenGroove) {
     gfxPrint(37, smY, "G");
   } else if (currentScreen == &screenInstrument || currentScreen == &screenSampleSettings || currentScreen == &screenFMEdit || currentScreen == &screenMonkEdit || currentScreen == &screenSIDEdit || currentScreen == &screenSoundFontEdit ||
              currentScreen == &screenInstrumentPool || currentScreen == &screenModulation ||
@@ -100,7 +100,7 @@ void drawScreenMap() {
     gfxPrint(songX, smY + 1, "S");
   } else if (currentScreen == &screenChain) {
     gfxPrint(36, smY + 1, "C");
-  } else if (currentScreen == &screenPhrase) {
+  } else if (currentScreen == &screenPhrase || currentScreen == &screenCompact) {
     gfxPrint(37, smY + 1, "P");
   } else if (currentScreen == &screenInstrument || currentScreen == &screenFMEdit || currentScreen == &screenMonkEdit || currentScreen == &screenSIDEdit || currentScreen == &screenSoundFontEdit) {
     gfxPrint(38, smY + 1, "I");
@@ -374,10 +374,10 @@ static int screenTouchEnvelopeAt(int col, int row, int* targetCol) {
 static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
   if (!touchScreenData || touchScreenData->selectMode == 1) return 0;
   if (currentScreen == &screenCompact) {
-    int track = (col - 4) / 4;
+    int track = (col - compactTrackStart) / compactTrackStride;
     int line = touchScreenData->topRow + row - 3;
-    if (col < 4 || track >= touchScreenData->getColumnCount(0) ||
-        col >= 4 + touchScreenData->getColumnCount(0) * 4 ||
+    if (col < compactTrackStart || col >= 34 || track >= touchScreenData->getColumnCount(0) ||
+        col >= compactTrackStart + touchScreenData->getColumnCount(0) * compactTrackStride ||
         row < 3 || row >= 3 + screenVisibleRows() || line >= touchScreenData->rows) return 0;
     if (targetCol) *targetCol = track;
     if (targetRow) *targetRow = line;

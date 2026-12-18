@@ -1305,8 +1305,6 @@ void appDraw(void) {
 
   if (charEditIsOpen()) return;
 
-  if (currentScreen == &screenCompact) return;
-
   if (currentScreen == &screenTitle ||
       currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC) return;
 

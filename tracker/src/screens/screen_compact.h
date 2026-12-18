@@ -4,6 +4,10 @@
 #include "double_opt_tap.h"
 #include <vector>
 
+constexpr int compactTrackStart = 3;
+constexpr int compactTrackStride = 4;
+constexpr int compactTrackWidth = 3;
+
 void compactScreenOpen(int row);
 bool compactScreenZoomedOut(void);
 void compactScreenResume(void);

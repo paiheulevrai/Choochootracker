@@ -98,6 +98,16 @@ TEST_CASE_FIXTURE(VisualFixture, "Song top waveform draws changing audio and res
   CHECK(mockScopePixels.empty());
 }
 
+TEST_CASE_FIXTURE(VisualFixture, "Compact phrase view draws the usual track sidebar") {
+  screensInitAll();
+  currentScreen = &screenCompact;
+  chipnomadState->project.tracksCount = PROJECT_MAX_TRACKS;
+  gfxClear();
+  appDraw();
+  CHECK(mockGfxCells[3][35] == '1');
+  CHECK(mockGfxCells[10][35] == '8');
+}
+
 TEST_CASE_FIXTURE(VisualFixture, "Track display defaults to Detailed and round-trips each mode") {
   { std::ofstream f(settingsPath); f << "themeName: OldTheme\n"; }
   REQUIRE(settingsLoad() == 0);

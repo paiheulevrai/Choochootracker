@@ -59,7 +59,7 @@ TEST_CASE("Piano stays at the same position while navigating tracker screens") {
   const AppScreen* savedScreen = currentScreen;
   chipnomadState = chipnomadCreate();
   REQUIRE(chipnomadState != nullptr);
-  for (const AppScreen* screen : {&screenSong, &screenChain, &screenPhrase,
+  for (const AppScreen* screen : {&screenSong, &screenChain, &screenPhrase, &screenCompact,
                                   &screenInstrument, &screenTable}) {
     currentScreen = screen;
     mockBitmapDrawCount = 0;
