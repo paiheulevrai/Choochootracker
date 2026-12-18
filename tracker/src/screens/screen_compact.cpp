@@ -9,7 +9,7 @@
 #include <algorithm>
 
 static ScreenData grid;
-static NoteZoomTap compactTap;
+static DoubleOptTap compactTap;
 static int contextSongRow = -1;
 static int requestedRow;
 static int clipboardWidth;
@@ -48,9 +48,9 @@ static int rowCount() {
 
 static void drawStatic() {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
-  gfxPrintf(0, 0, "NOTES  Song %02X", *pSongRow);
+  gfxPrint(0, 0, "NOTES");
   gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrint(23, 0, "EDIT x2: zoom");
+  gfxPrint(23, 0, "OPT x2: zoom");
 }
 
 static void drawField(int track, int row, CellState state) {
@@ -68,8 +68,6 @@ static void drawField(int track, int row, CellState state) {
       playing->chainRow * 16 + playing->phraseRow == row)
     gfxSetFgColor(appSettings.colorScheme.playMarkers);
   gfxPrint(4 + track * 4, 3 + row - grid.topRow, text);
-  gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrint(7 + track * 4, 3 + row - grid.topRow, (row % 16 == 0) ? ":" : " ");
 }
 
 static void drawRowHeader(int row, CellState state) {
@@ -84,9 +82,6 @@ static void drawColHeader(int track, CellState state) {
   gfxSetFgColor(state == CellState::focus ?
     appSettings.colorScheme.cursor : appSettings.colorScheme.textInfo);
   gfxPrintf(4 + track * 4, 2, "T%d ", track + 1);
-  gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrintf(4 + track * 4, 1, "%03X",
-    compactTrackLength(&chipnomadState->project, *pSongRow, track) * 16);
 }
 
 static void drawCursor(int track, int row) {
@@ -189,13 +184,7 @@ void compactScreenOpen(int row) {
 static int onInput(int down, int keys, int taps) {
   EditHistoryScope history("Multitrack notes");
   if (grid.selectMode == 0) {
-    auto result = compactTap.input(down, keys, taps);
-    if (result == NoteZoomTap::Result::wait) return 1;
-    if (result == NoteZoomTap::Result::singleThenWait) {
-      onEdit(grid.cursorCol, grid.cursorRow, CellEditAction::tap);
-      return 1;
-    }
-    if (result == NoteZoomTap::Result::zoom) {
+    if (compactTap.input(down, keys, taps)) {
       if (compactPhraseAt(&chipnomadState->project, *pSongRow,
           grid.cursorCol, grid.cursorRow) < 0)
         screenMessage(MESSAGE_TIME_ERROR, "End of track: no phrase to zoom");
@@ -233,10 +222,6 @@ static int onInput(int down, int keys, int taps) {
 static void draw() {
   *pSongTrack = grid.cursorCol;
   *pChainRow = std::min(15, grid.cursorRow / 16);
-  if (compactTap.takeSingle(appTapSequenceOpen(keyEdit))) {
-    EditHistoryScope history("Multitrack note");
-    onEdit(grid.cursorCol, grid.cursorRow, CellEditAction::tap);
-  }
   if (grid.rows != rowCount()) fullRedraw();
   for (int row = grid.topRow; row < std::min(grid.rows, grid.topRow + screenVisibleRows()); ++row)
     for (int track = 0; track < columns(0); ++track) {
@@ -254,6 +239,7 @@ static void draw() {
 void screenCancelNoteZoom() {
   compactTap.cancel();
   phraseScreenCancelNoteTap();
+  screenMixerCancelDoubleOpt();
 }
 
 static ScreenPlaybackLevel playbackLevel() {

@@ -72,6 +72,36 @@ TEST_CASE("Audio monitor history is independent of render chunk boundaries") {
   CHECK(split.reserve(8192));
 }
 
+TEST_CASE("Audio monitor publishes independent insert meters and resets their peaks") {
+  AudioMonitor monitor;
+  AudioMonitorSnapshot snapshot;
+  InsertMeter first[2]{}, second[2]{};
+  first[0].module = 1;
+  first[0].reductionDb = 7;
+  first[1].module = 5;
+  first[1].bandsDb[0] = -3;
+  second[0].module = 1;
+  second[0].reductionDb = 4;
+  second[0].clipDb = 2;
+  second[1] = first[1];
+  second[1].bandsDb[0] = 2;
+  monitor.beginRender();
+  monitor.addInsertMeters(0, first);
+  monitor.addInsertMeters(0, second);
+  monitor.addInsertMeters(PROJECT_MAX_TRACKS, second);
+  monitor.publish();
+  REQUIRE(monitor.receive(snapshot));
+  CHECK(snapshot.inserts[0][0].reductionDb == 7);
+  CHECK(snapshot.inserts[0][0].clipDb == 2);
+  CHECK(snapshot.inserts[0][1].bandsDb[0] == 2);
+  CHECK(snapshot.inserts[PROJECT_MAX_TRACKS][0].reductionDb == 4);
+  CHECK(snapshot.inserts[1][0].module == 0);
+  monitor.beginRender();
+  monitor.publish();
+  REQUIRE(monitor.receive(snapshot));
+  CHECK(snapshot.inserts[0][0].module == 0);
+}
+
 TEST_CASE("Audio monitor drops telemetry while disabled and resets on resume") {
   AudioMonitor monitor;
   float mix[2] = {0.5f, -0.5f};

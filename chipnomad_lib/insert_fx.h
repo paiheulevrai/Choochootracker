@@ -2,6 +2,7 @@
 #define CHOOCHOO_INSERT_FX_H
 #include <stddef.h>
 #include <stdint.h>
+#include "insert_meter.h"
 extern "C++" {
 #include "project_instruments.h"
 #include "beads_pool.h"
@@ -99,7 +100,8 @@ class InsertChain {
   bool tailActive() const;
   void process(float* interleaved, int frames, const uint8_t effective[2][8],
                const float* sidechain[2] = nullptr, const uint8_t (*wavetables)[32] = nullptr,
-               InsertClapProcessor clapProcessor = nullptr, void* clapContext = nullptr);
+               InsertClapProcessor clapProcessor = nullptr, void* clapContext = nullptr,
+               InsertMeter* meters = nullptr);
 
  private:
   struct Impl;

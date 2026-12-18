@@ -849,22 +849,21 @@ The FX selector shows common commands plus those supported by the instrument on 
 
 ### Compact multitrack notes
 
-On the Phrase/Pattern screen's **note column**, double-tap **EDIT** to see
-eight tracks side by side. Double-tap **EDIT** again to zoom into the selected
+On the Phrase/Pattern screen's **note column**, double-tap **OPT** to see
+eight tracks side by side. Double-tap **OPT** again to zoom into the selected
 note in the full editor. The track, bar, step and compact scroll position are
 preserved. Double-tapping does not enter a note or start an audition.
 
-An isolated **EDIT** tap in these note cells waits for the configured double-tap
-window before applying its normal insert/copy action. **EDIT + direction**
-remains immediate. Moving, changing screens, resetting input or starting a
-different button combination cancels an uncommitted tap. The other columns,
-selection gestures and popups retain their existing double-tap actions.
+An **EDIT** tap applies its normal insert/copy action immediately. Moving,
+changing screens, resetting input or starting a different button combination
+cancels a pending zoom gesture. The other columns, selection gestures and
+popups retain their existing double-tap actions.
 
 The compact view shows the current Song row's chains (Classic) or patterns
 (Simplified), with one note column per track. Left/right changes tracks;
 up/down scrolls continuously through the bars, including passages longer than
-64 steps. Row numbers and lengths use hexadecimal; every sixteenth step has
-a bar separator. Each track shows **END** at its own boundary and blank,
+64 steps. Row numbers use hexadecimal; every sixteenth step has a bar
+separator. Each track shows **END** at its own boundary and blank,
 read-only cells afterwards. Browsing, editing or zooming beyond that boundary
 never repeats or extends its contents. Use the existing full editors to create
 or lengthen tracks.
@@ -2217,6 +2216,14 @@ The FX selector filters this reference to common commands plus the group support
 
 The Mixer is the leftmost main screen. It displays CPU load and clipping warnings. A red `!` in the **CLIP** column marks the track whose dry signal pushed the mix beyond the safe range.
 
+Double-tap **OPT** on the Mixer page to switch between the original horizontal
+layout and vertical channel strips. In the vertical view, tracks are columns:
+Tilt, PAN, reverb, delay, mute and solo sit above a level fader. The fader
+shows the set track level, not the audio peak. Move down to **LVL** to edit it,
+and farther down to the master **EQ**, **FX** and **LEVEL** controls. The
+stereo image and spectrum remain available in the horizontal view. Reverb
+and delay pages use the same shortcuts in either layout.
+
 The mixer shows the left and right master output peaks beside the **MASTER**
 label; **EQ** and **FX** open their respective master editors. The track and
 master FX and EQ screens show a horizontal peak meter: track meters follow
@@ -2567,6 +2574,14 @@ changing the instrument selector. The module header opens the existing chooser;
 bypass retains the module, configured values, and automation. Parameters are
 byte values: left column 1–4, right column 5–8. Context text shows full names and
 decoded values. Old projects load with both slots OFF.
+
+On track and master FX screens, each active dynamics slot has a meter below
+its parameters. **GR** shows the compressor/limiter's peak gain reduction
+before makeup and wet/dry mixing. Fatclipper also shows **CL**, the strongest
+instantaneous attenuation of either clipping stage, separately from GR.
+OTT shows its low, mid and high bands: `-` is attenuation and `+` is upward
+gain. Each bar spans 0–24 dB; values beyond that fill the bar. Bypassed
+effects do not display a meter.
 
 The chooser's **Mix** category lists Transient, EQ, Compressor, OTT and
 Fatclipper, in that order. **Character** lists Amp, TAPESCAM, Saturation,

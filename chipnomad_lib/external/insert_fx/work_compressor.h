@@ -26,7 +26,8 @@ struct WorkCompressor {
     a2 = g * a1;
     a3 = g * a2;
   }
-  void process(float* l, float* r, int n, const float* sidechain = nullptr) {
+  void process(float* l, float* r, int n, const float* sidechain = nullptr,
+               float* reductionDb = nullptr) {
     for (int i = 0; i < n; ++i) {
       float sc = source >= 3 ? (sidechain ? sidechain[i] : 0.0f) :
                  source == 1 ? l[i] : source == 2 ? r[i] : (l[i] + r[i]) * 0.5f;
@@ -39,6 +40,7 @@ struct WorkCompressor {
       float level = fabsf(sc);
       env += (level > env ? atk : rel) * (level - env);
       float over = 20 * log10f(std::max(env, 1e-6f)) - thr;
+      if (reductionDb) *reductionDb = std::max(*reductionDb, std::max(0.0f, over * (1 - 1 / ratio)));
       float g = powf(10, (over > 0 ? over * (1 / ratio - 1) : 0) / 20) * mup;
       l[i] = l[i] * (1 - mix) + (l[i] * g) * mix;
       r[i] = r[i] * (1 - mix) + (r[i] * g) * mix;

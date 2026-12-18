@@ -10,6 +10,8 @@ const float* monitorDisplayMixSamples(void);
 const float (*monitorDisplayMixStereoSamples(void))[2];
 float monitorDisplayTrackPeak(int track, int channel);
 float monitorDisplayMasterPeak(int channel);
+struct InsertMeter;
+const InsertMeter* monitorDisplayInsertMeter(int track, int slot);
 
 // Horizontal 1-row meter for the audio input settings screen (Phase 4).
 // Reads from the AudioInputManager levels snapshot for the given armed slot.

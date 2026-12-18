@@ -1,5 +1,6 @@
 #pragma once
 #include "project_constants.h"
+#include "insert_meter.h"
 #include <atomic>
 
 constexpr int AUDIO_MONITOR_SAMPLES = 256;
@@ -12,6 +13,7 @@ struct AudioMonitorSnapshot {
   float tracks[PROJECT_MAX_TRACKS][AUDIO_MONITOR_SAMPLES]{};
   float peaks[PROJECT_MAX_TRACKS][2]{};
   float masterPeaks[2]{};
+  InsertMeter inserts[PROJECT_MAX_TRACKS + 1][2]{};
 };
 
 // One audio producer, one UI consumer. No allocation, locks, or waiting in
@@ -26,6 +28,7 @@ class AudioMonitor {
   void beginRender();
   void beginChunk(int frames);
   void add(int track, int sampleIndex, float value);
+  void addInsertMeters(int track, const InsertMeter meters[2]);
   void finishChunk(const float* stereo, int frames, int sampleRate);
   void publish();
   bool receive(AudioMonitorSnapshot& result);
@@ -41,6 +44,7 @@ class AudioMonitor {
   float tracks_[PROJECT_MAX_TRACKS][AUDIO_MONITOR_SAMPLES]{};
   float peaks_[PROJECT_MAX_TRACKS][2]{};
   float masterPeaks_[2]{};
+  InsertMeter inserts_[PROJECT_MAX_TRACKS + 1][2]{};
   struct Slot {
     AudioMonitorSnapshot data;
     std::atomic<int> state{0}; // free, published, owned

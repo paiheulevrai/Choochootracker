@@ -4,7 +4,9 @@
 
 #define screenMixer testMasterMixer
 #define screenMixerGetPage testMasterMixerGetPage
+#define screenMixerCancelDoubleOpt testMasterMixerCancelDoubleOpt
 #include "../src/screens/screen_mixer.cpp"
+#undef screenMixerCancelDoubleOpt
 #undef screenMixerGetPage
 #undef screenMixer
 
@@ -35,6 +37,82 @@ TEST_CASE("Mixer master row has separate EQ and FX actions beside its meter") {
   CHECK(currentScreen == &screenInsertFX);
   CHECK(data->onEdit(0, PROJECT_MAX_TRACKS, CellEditAction::increase) == 0);
   CHECK(data->onEdit(1, PROJECT_MAX_TRACKS, CellEditAction::increase) == 0);
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  currentScreen = previousScreen;
+}
+
+TEST_CASE("Vertical mixer preserves track controls, master actions and view mapping") {
+  auto* previous = chipnomadState;
+  const auto* previousScreen = currentScreen;
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  verticalMixer = false;
+  testMasterMixer.setup(0);
+  testMasterMixer.fullRedraw();
+  auto* data = mockScreenData;
+  REQUIRE(data);
+  auto doubleOpt = []() {
+    testMasterMixer.onInput(1, keyOpt, 1);
+    testMasterMixer.onInput(0, 0, 0);
+    testMasterMixer.onInput(1, keyOpt, 2);
+    testMasterMixer.onInput(0, 0, 0);
+  };
+  data->cursorRow = 5;
+  data->cursorCol = 4;
+  doubleOpt();
+  CHECK(verticalMixer);
+  CHECK(data->rows == 8);
+  CHECK(data->cursorRow == 1);
+  CHECK(data->cursorCol == 5);
+  data->drawStatic();
+  data->drawField(5, 6, CellState::normal);
+  CHECK(std::string(&mockGfxCells[2][24], 2) == "T6");
+  CHECK(std::string(&mockGfxCells[17][0], 6) == "MASTER");
+  auto& project = chipnomadState->project;
+  project.trackPan[5] = 0;
+  REQUIRE(data->onEdit(5, 1, CellEditAction::clear));
+  CHECK(project.trackPan[5] == 0x80);
+  project.trackReverbSend[5] = 50;
+  REQUIRE(data->onEdit(5, 2, CellEditAction::increase));
+  CHECK(project.trackReverbSend[5] == 51);
+  project.trackDelaySend[5] = 50;
+  REQUIRE(data->onEdit(5, 3, CellEditAction::increase));
+  CHECK(project.trackDelaySend[5] == 51);
+  project.trackTilt[5] = 128;
+  REQUIRE(data->onEdit(5, 0, CellEditAction::increase));
+  CHECK(project.trackTilt[5] == 129);
+  project.trackVolume[5] = 50;
+  REQUIRE(data->onEdit(5, 6, CellEditAction::increase));
+  CHECK(project.trackVolume[5] == 51);
+  CHECK(data->onEdit(0, 7, CellEditAction::tap) == 1);
+  CHECK(currentScreen == &screenInstrumentEQ);
+  CHECK(data->onEdit(1, 7, CellEditAction::tap) == 1);
+  CHECK(currentScreen == &screenInsertFX);
+  const float previousVolume = appSettings.mixVolume;
+  appSettings.mixVolume = .5f;
+  REQUIRE(data->onEdit(2, 7, CellEditAction::increase));
+  CHECK(appSettings.mixVolume == doctest::Approx(.51f));
+  appSettings.mixVolume = previousVolume;
+  chipnomadState->mixVolume = previousVolume;
+  data->cursorRow = 7;
+  data->cursorCol = 1;
+  doubleOpt();
+  CHECK_FALSE(verticalMixer);
+  CHECK(data->cursorRow == PROJECT_MAX_TRACKS);
+  CHECK(data->cursorCol == 1);
+  data->cursorRow = 5;
+  data->cursorCol = 4;
+  doubleOpt();
+  doubleOpt();
+  CHECK(data->cursorRow == 5);
+  CHECK(data->cursorCol == 4);
+  testMasterMixer.onInput(1, keyShift, 1);
+  testMasterMixer.onInput(1, keyShift | keyOpt, 1);
+  testMasterMixer.onInput(0, keyShift, 0);
+  testMasterMixer.onInput(0, 0, 0);
+  testMasterMixer.onInput(1, keyOpt, 2);
+  CHECK_FALSE(verticalMixer);
   chipnomadDestroy(chipnomadState);
   chipnomadState = previous;
   currentScreen = previousScreen;

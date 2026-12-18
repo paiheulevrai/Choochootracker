@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 #include "chipnomad_lib.h"
+#include "audio_monitor.h"
+#include "monitor_display.h"
 #include "app.h"
 #include "selection_popup.h"
 #include "doctest.h"
@@ -65,7 +67,112 @@ void write(const char* path, const std::string& text) {
   f << text;
 }
 }  // namespace
+TEST_CASE("Insert FX draws independent track and master dynamics meters") {
+  auto* previous = chipnomadState;
+  const auto* previousScreen = currentScreen;
+  const bool previousMaster = screenInsertFXIsMaster();
+  const bool previousMonitorActive = monitorDisplayActive();
+  const int previousTrack = *pSongTrack;
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  *pSongTrack = 0;
+  monitorDisplayInit();
+  monitorDisplaySetActive(true);
+  insertSelect(&chipnomadState->project.trackInserts[0][0], insertCompressor);
+  insertSelect(&chipnomadState->project.trackInserts[0][1], insertFinisher);
+  InsertMeter track[2]{};
+  track[0].module = insertCompressor;
+  track[0].reductionDb = 6;
+  track[1].module = insertFinisher;
+  track[1].reductionDb = 9;
+  track[1].clipDb = 3;
+  chipnomadState->audioMonitor->beginRender();
+  chipnomadState->audioMonitor->addInsertMeters(0, track);
+  chipnomadState->audioMonitor->publish();
+  monitorDisplayUpdate();
+  screenInsertFXOpenTrack();
+  screenInsertFX.setup(-1);
+  screenInsertFX.draw();
+  CHECK(std::string(mockGfxCells[8], 12) == "GR[##......]");
+  CHECK(std::string(mockGfxCells[15], 25) == "GR[###.....] CL[#.......]");
+  chipnomadState->project.trackInserts[0][1].bypass = 1;
+  screenInsertFX.draw();
+  CHECK(std::string(mockGfxCells[15], 2) == "  ");
+  insertSelect(&chipnomadState->project.masterInserts[0], insertOTT);
+  InsertMeter master[2]{};
+  master[0].module = insertOTT;
+  master[0].bandsDb[0] = 3;
+  master[0].bandsDb[1] = -6;
+  chipnomadState->audioMonitor->beginRender();
+  chipnomadState->audioMonitor->addInsertMeters(PROJECT_MAX_TRACKS, master);
+  chipnomadState->audioMonitor->publish();
+  monitorDisplayUpdate();
+  screenInsertFXOpenMaster();
+  screenInsertFX.setup(-1);
+  screenInsertFX.draw();
+  CHECK(std::string(mockGfxCells[8], 40).find("L-[#....] M+[##...] H-[.....]") == 0);
+  monitorDisplaySetActive(false);
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  *pSongTrack = previousTrack;
+  monitorDisplaySetActive(previousMonitorActive);
+  if (previousMaster) screenInsertFXOpenMaster();
+  else screenInsertFXOpenTrack();
+  currentScreen = previousScreen;
+}
+
 TEST_SUITE("track inserts") {
+  TEST_CASE("dynamics meters measure the processing stages without changing audio") {
+    InsertConfig config[2]{};
+    insertSelect(&config[0], insertCompressor);
+    insertEdit(&config[0], 0, 0);
+    insertEdit(&config[0], 1, 0);
+    insertEdit(&config[0], 7, 0);
+    insertSelect(&config[1], insertFinisher);
+    insertEdit(&config[1], 3, 0);
+    InsertAutomation a{}, b{};
+    InsertChain measured(48000), reference(48000);
+    measured.sync(config, &a);
+    reference.sync(config, &b);
+    uint8_t effective[2][8];
+    values(config, effective);
+    std::vector<float> audio(8192 * 2, 4.0f), expected = audio;
+    InsertMeter meters[2]{};
+    measured.process(audio.data(), 8192, effective, nullptr, nullptr, nullptr, nullptr, meters);
+    reference.process(expected.data(), 8192, effective);
+    CHECK(audio == expected);
+    CHECK(meters[0].module == insertCompressor);
+    CHECK(meters[0].reductionDb > 20);
+    CHECK(meters[0].clipDb == 0);
+    CHECK(meters[1].module == insertFinisher);
+    CHECK(meters[1].reductionDb > 0);
+    CHECK(meters[1].clipDb > 0);
+
+    config[0].bypass = config[1].bypass = 1;
+    measured.sync(config, &a);
+    measured.process(audio.data(), 8192, effective, nullptr, nullptr, nullptr, nullptr, meters);
+    measured.process(audio.data(), 8192, effective, nullptr, nullptr, nullptr, nullptr, meters);
+    CHECK(meters[0].module == insertOff);
+    CHECK(meters[1].module == insertOff);
+  }
+
+  TEST_CASE("OTT publishes the actual signed band gains") {
+    InsertConfig config[2]{};
+    insertSelect(&config[0], insertOTT);
+    InsertAutomation automation{};
+    InsertChain chain(48000);
+    chain.sync(config, &automation);
+    uint8_t effective[2][8];
+    values(config, effective);
+    auto audio = signal(8192);
+    InsertMeter meters[2]{};
+    chain.process(audio.data(), 8192, effective, nullptr, nullptr, nullptr, nullptr, meters);
+    CHECK(meters[0].module == insertOTT);
+    for (float db : meters[0].bandsDb) CHECK(std::isfinite(db));
+    CHECK((fabsf(meters[0].bandsDb[0]) + fabsf(meters[0].bandsDb[1]) +
+           fabsf(meters[0].bandsDb[2])) > 0.01f);
+  }
+
   TEST_CASE("extended insert drives apply 24 dB and keep high-drive saturation audible") {
     auto render = [](int module, int gain, float input) {
       InsertConfig config[2]{};
