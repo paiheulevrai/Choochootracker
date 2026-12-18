@@ -70,6 +70,9 @@ void write(const char* path, const std::string& text) {
 TEST_CASE("Insert FX draws independent track and master dynamics meters") {
   auto* previous = chipnomadState;
   const auto* previousScreen = currentScreen;
+  const bool previousMaster = screenInsertFXIsMaster();
+  const bool previousMonitorActive = monitorDisplayActive();
+  const int previousTrack = *pSongTrack;
   chipnomadState = chipnomadCreate();
   screensInitAll();
   *pSongTrack = 0;
@@ -111,6 +114,10 @@ TEST_CASE("Insert FX draws independent track and master dynamics meters") {
   monitorDisplaySetActive(false);
   chipnomadDestroy(chipnomadState);
   chipnomadState = previous;
+  *pSongTrack = previousTrack;
+  monitorDisplaySetActive(previousMonitorActive);
+  if (previousMaster) screenInsertFXOpenMaster();
+  else screenInsertFXOpenTrack();
   currentScreen = previousScreen;
 }
 
