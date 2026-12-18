@@ -3,6 +3,7 @@
 #include "audio_input_manager.h"
 #include "common.h"
 #include "corelib_gfx.h"
+#include "screens.h"
 #include <algorithm>
 #include <cmath>
 #include <string.h>
@@ -79,40 +80,50 @@ bool monitorDisplayInputLevels(AudioInputLevels* out, int* fresh) {
   return true;
 }
 
+void monitorMeterDrawScale(Bitmap* bitmap) {
+  if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
+  const int w = bitmap->widthPixels, h = bitmap->heightPixels;
+  for (int db = -48; db <= 0; ++db) {
+    int x = ((db + 48) * (w - 1) + 24) / 48;
+    int height = std::max(1, h / (db % 6 == 0 ? 2 : 4));
+    for (int y = h - height; y < h; ++y)
+      bitmap->data[y * w + x] = 255;
+  }
+}
+
 static void drawHorizontalMeterPeak(float peak, int col, int row, int width) {
   if (width <= 0) return;
   const auto cs = appSettings.colorScheme;
   gfxSetBgColor(cs.background);
   gfxClearRect(col, row, width, 1);
-  if (!std::isfinite(peak) || peak <= 0) return;
-  float db = 20.0f * log10f(peak);
-  int fill = std::max(0, std::min(width, (int)ceilf((db + 48.0f) * width / 48.0f)));
-  if (fill <= 0) return;
-  // Solid cells: draw a 1x1 bitmap per zone run (a printed space glyph has
-  // no pixels, so text-based fills render nothing).
-  static Bitmap* cell = nullptr;
-  if (!sized(cell, 1, 1)) return;
-  int x = 0;
-  while (x < fill) {
-    int zone = x >= width - width / 16 ? 2 : x >= width * 3 / 4 ? 1 : 0;
-    int runEnd = x + 1;
-    while (runEnd < fill &&
-           (runEnd >= width - width / 16 ? 2 : runEnd >= width * 3 / 4 ? 1 : 0) == zone)
-      ++runEnd;
-    gfxBitmapClear(cell);
-    memset(cell->data, 255, (size_t)cell->widthPixels * cell->heightPixels);
-    gfxSetFgColor(zone == 2 ? 0xff0000 : zone == 1 ? cs.textTitles : cs.textInfo);
-    for (int cx = x; cx < runEnd; ++cx) gfxDrawBitmap(cell, col + cx, row);
-    x = runEnd;
+  static Bitmap* horizontal = nullptr;
+  if (!sized(horizontal, width, 1)) {
+    screenMessage(MESSAGE_TIME_ERROR, "Cannot allocate level meter");
+    return;
   }
+  const int w = horizontal->widthPixels, h = horizontal->heightPixels;
+  const int fill = monitorMeterHeight(peak, w);
+  for (int band = 0; band < 3; ++band) {
+    gfxBitmapClear(horizontal);
+    for (int x = 0; x < fill; ++x) {
+      int zone = x * 48 >= w * 45 ? 2 : x * 48 >= w * 36 ? 1 : 0;
+      if (zone != band) continue;
+      for (int y = 0; y < h; ++y) horizontal->data[y * w + x] = 255;
+    }
+    gfxSetFgColor(band == 2 ? 0xff0000 : band == 1 ? cs.textTitles : cs.textInfo);
+    gfxDrawBitmap(horizontal, col, row);
+  }
+  gfxBitmapClear(horizontal);
+  monitorMeterDrawScale(horizontal);
+  gfxSetFgColor(cs.textDefault);
+  gfxDrawBitmap(horizontal, col, row);
 }
 
 void monitorDisplayDrawHorizontalMeter(int armedSlot, int col, int row, int width) {
   if (armedSlot < 0 || armedSlot >= AUDIO_INPUT_MAX_ARMED || width <= 0) return;
   AudioInputLevels levels;
   if (!monitorDisplayInputLevels(&levels, nullptr)) {
-    gfxSetBgColor(appSettings.colorScheme.background);
-    gfxClearRect(col, row, width, 1);
+    drawHorizontalMeterPeak(0, col, row, width);
     return;
   }
   drawHorizontalMeterPeak(std::max(levels.peaks[armedSlot][0], levels.peaks[armedSlot][1]), col, row, width);

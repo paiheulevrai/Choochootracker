@@ -9,6 +9,7 @@
 #include "audio_input_manager.h"
 #include "corelib/corelib_audio.h"
 #include "app.h"
+#include "screens/screen_compact.h"
 #include "edit_history.h"
 #include "startup_timing.h"
 #include "screens.h"
@@ -976,6 +977,7 @@ static int autosaveCounter = 0;
 //
 
 void appResetInputState(void) {
+  screenCancelNoteZoom();
   if (currentScreen == &screenFileBrowser) fileBrowserStopHeldPreview();
   pressedButtons = 0;
   tapTimerCount = 0;
@@ -1303,6 +1305,8 @@ void appDraw(void) {
 
   if (charEditIsOpen()) return;
 
+  if (currentScreen == &screenCompact) return;
+
   if (currentScreen == &screenTitle ||
       currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC) return;
 
@@ -1474,7 +1478,10 @@ static void appOnNormalizedEvent(MainLoopEventData eventData) {
 
     if (quickHelpSelectHeld && !rawInputActive && value != keyShift) quickHelpSelectAlone = 0;
 
-    if (!rawInputActive && editHistoryInput(eventData.data.input, true)) break;
+    if (!rawInputActive && editHistoryInput(eventData.data.input, true)) {
+      screenCancelNoteZoom();
+      break;
+    }
 #ifdef DESKTOP_BUILD
     // After the quick-help-alone bookkeeping above (it must see every key,
     // even ones key jazz fully consumes below - otherwise releasing Shift

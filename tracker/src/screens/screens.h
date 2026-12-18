@@ -106,6 +106,7 @@ void screenSongRememberSelected(void);
 extern const AppScreen screenGroovebox;
 extern const AppScreen screenChain;
 extern const AppScreen screenPhrase;
+extern const AppScreen screenCompact;
 extern const AppScreen screenGroove;
 extern const AppScreen screenInstrument;
 extern const AppScreen screenSampleSettings;

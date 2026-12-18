@@ -16,6 +16,7 @@
 #include "copy_paste.h"
 #include "screen_instrument.h"
 #include "screen_groovebox.h"
+#include "screen_compact.h"
 #include "audio_manager.h"
 #include "file_browser.h"
 
@@ -45,6 +46,7 @@ static int pendingScreenInput;
 
 void drawScreenMap() {
   ScreenOverlayCoordinates overlay;
+  if (currentScreen == &screenCompact) return;
   // Native preset lists use the popup area through the footer.
   if (currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC) return;
   const static int smY = 15;
@@ -122,6 +124,7 @@ void drawScreenMap() {
 }
 
 void screenSetup(const AppScreen* screen, int input) {
+  screenCancelNoteZoom();
   if (canonicalSimplifiedActive && chipnomadState &&
       chipnomadState->project.viewMode == ViewMode::classic && screen == &screenChain)
     screen = &screenPhrase;
@@ -241,6 +244,7 @@ void screensInitAll(void) {
   screenGroovebox.init();
   screenChain.init();
   screenPhrase.init();
+  screenCompact.init();
   screenTable.init();
   screenAYWavetable.init();
   screenInstrument.init();
@@ -365,6 +369,16 @@ static int screenTouchEnvelopeAt(int col, int row, int* targetCol) {
 
 static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
   if (!touchScreenData || touchScreenData->selectMode == 1) return 0;
+  if (currentScreen == &screenCompact) {
+    int track = (col - 4) / 4;
+    int line = touchScreenData->topRow + row - 3;
+    if (col < 4 || track >= touchScreenData->getColumnCount(0) ||
+        col >= 4 + touchScreenData->getColumnCount(0) * 4 ||
+        row < 3 || row >= 3 + screenVisibleRows() || line >= touchScreenData->rows) return 0;
+    if (targetCol) *targetCol = track;
+    if (targetRow) *targetRow = line;
+    return 1;
+  }
   if (currentScreen == &screenMidiCC) {
     int mappingRow = touchScreenData->topRow + row - 2;
     if (col < 0 || col >= 40 || row < 2 || row >= 18 || mappingRow >= touchScreenData->rows) return 0;
@@ -643,6 +657,7 @@ int screenTouchTap(int col, int row) {
   row -= screenScopeRows(currentScreen);
   int targetCol, targetRow;
   if (!screenTouchCellAt(col, row, &targetCol, &targetRow)) return 0;
+  screenCancelNoteZoom();
   if (currentScreen == &screenSong) screenSongRememberSelected();
   touchScreenData->cursorCol = targetCol;
   touchScreenData->cursorRow = targetRow;
@@ -682,7 +697,8 @@ TouchAdjustResult screenTouchAdjust(int col, int row) {
       targetCol > touchScreenData->cursorCol + 1 ||
       targetRow < touchScreenData->cursorRow - 1 ||
       targetRow > touchScreenData->cursorRow + 1) return touchAdjustNone;
-  return currentScreen == &screenPhrase && touchScreenData->cursorCol == 0 ?
+  return ((currentScreen == &screenPhrase && touchScreenData->cursorCol == 0) ||
+    currentScreen == &screenCompact) ?
     touchAdjustFine : touchAdjustCoarse;
 }
 

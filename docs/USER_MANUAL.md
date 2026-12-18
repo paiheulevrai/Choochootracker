@@ -847,6 +847,43 @@ The FX selector shows common commands plus those supported by the instrument on 
 - Select a range, then use **EDIT + [UP/DOWN]**: rotate the phrase rows
 - Select a range, then double-tap **EDIT**: open the BOUNCE TO SAMPLE screen for the selected phrase rows of the current track (see Bounce under Song)
 
+### Compact multitrack notes
+
+On the Phrase/Pattern screen's **note column**, double-tap **EDIT** to see
+eight tracks side by side. Double-tap **EDIT** again to zoom into the selected
+note in the full editor. The track, bar, step and compact scroll position are
+preserved. Double-tapping does not enter a note or start an audition.
+
+An isolated **EDIT** tap in these note cells waits for the configured double-tap
+window before applying its normal insert/copy action. **EDIT + direction**
+remains immediate. Moving, changing screens, resetting input or starting a
+different button combination cancels an uncommitted tap. The other columns,
+selection gestures and popups retain their existing double-tap actions.
+
+The compact view shows the current Song row's chains (Classic) or patterns
+(Simplified), with one note column per track. Left/right changes tracks;
+up/down scrolls continuously through the bars, including passages longer than
+64 steps. Row numbers and lengths use hexadecimal; every sixteenth step has
+a bar separator. Each track shows **END** at its own boundary and blank,
+read-only cells afterwards. Browsing, editing or zooming beyond that boundary
+never repeats or extends its contents. Use the existing full editors to create
+or lengthen tracks.
+
+Use the usual selection controls to select a rectangle of notes, copy/cut,
+paste or transpose it. The compact clipboard contains notes only, not hidden
+FX or instrument settings. Inserting a new note uses the track's remembered
+entry context; changing an existing pitch keeps its instrument, volume and
+FX. Normal note clearing and OFF entry retain their Phrase-screen semantics.
+Operations that would cross a track's end are refused instead of being clipped.
+Classic shared phrases remain shared; Simplified keeps its normal
+isolate-on-edit behavior. Undo/redo also applies to compact edits.
+
+This is a structural view, not a resampled musical timeline: differing
+speeds, grooves and jump effects can make aligned steps play at different
+times. Playback markers follow each track independently. Instruments, volume
+and FX remain active while hidden; zoom in to inspect them. The usual sidebar
+is hidden to give the eight note columns enough space.
+
 ### Key jazz (desktop only)
 
 Press **Esc** on the Phrase screen to toggle key jazz, a QWERTY piano-style
@@ -2185,6 +2222,10 @@ label; **EQ** and **FX** open their respective master editors. The track and
 master FX and EQ screens show a horizontal peak meter: track meters follow
 the selected track after its processing, while master meters follow the final
 output. The red end of the meter indicates a level near full scale.
+Horizontal meters, including audio input meters, have a fixed -48 to 0 dBFS
+scale: a small tick every 1 dB and a longer tick every 6 dB. The scale remains
+visible at silence, and the fill is drawn at pixel resolution. At very small
+font sizes or meter widths, adjacent graduations can share a pixel.
 
 Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to the reverb or delay:
 

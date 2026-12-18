@@ -11,6 +11,8 @@
 #include "help.h"
 #include "synth/sample_voice.h"
 #include "screen_groovebox.h"
+#include "screen_compact.h"
+#include "app.h"
 #include "field_style.h"
 #include <climits>
 #include <algorithm>
@@ -18,6 +20,15 @@
 static int phraseIdx = 0;
 static PhraseRow *phraseRows = NULL;
 static int isFxEdit = 0;
+static NoteZoomTap noteZoomTap;
+static int zoomNoteRow = -1;
+struct NoteEntryContext {
+  uint8_t note = 48;
+  uint8_t instrument = 0;
+  uint16_t volume = PHRASE_VOLUME_MAX;
+  bool initialized = false;
+};
+static NoteEntryContext trackNoteEntry[PROJECT_MAX_TRACKS];
 
 // Empty-phrase safety: when there's no phrase at the current cursor (the
 // classic-mode chain row is EMPTY_VALUE_16, or the simplified-mode pattern
@@ -122,6 +133,9 @@ static ScreenData screen = {
 };
 
 static void init(void) {
+  noteZoomTap.cancel();
+  zoomNoteRow = -1;
+  for (auto& entry : trackNoteEntry) entry = {};
   canonicalOwnedPhrase = -1;
   canonicalEditPending = false;
   lastBarTranspose = 0;
@@ -147,6 +161,7 @@ static void init(void) {
 }
 
 static void setup(int input) {
+  noteZoomTap.cancel();
   canonicalBarExclusive = false;
   canonicalOwnedPhrase = -1;
   canonicalEditPending = false;
@@ -249,6 +264,18 @@ static void setup(int input) {
   arpCycleIndex = 0;
   arpSlicePhase = 0;
   velocityCycleIndex = 0;
+  if (zoomNoteRow >= 0) {
+    screen.cursorRow = zoomNoteRow;
+    screen.cursorCol = 0;
+    screen.topRow = 0;
+    zoomNoteRow = -1;
+    const auto& entry = trackNoteEntry[*pSongTrack];
+    if (entry.initialized) {
+      lastNote = entry.note;
+      lastInstrument = entry.instrument;
+      lastVolume = entry.volume;
+    }
+  }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -448,6 +475,12 @@ static void selectionUpdateHint(void) {
 
 static void draw(void) {
   if (isFxEdit) return;
+  if (noteZoomTap.takeSingle(appTapSequenceOpen(keyEdit))) {
+    onEdit(0, screen.cursorRow, CellEditAction::tap);
+    canonicalFinishEdit();
+    chipnomadQueueProjectRefresh(chipnomadState);
+    fullRedraw();
+  }
 
   // ── Pattern header cursor (simplified view only) ─────────────────────────
   // When the cursor is on the pattern header (patternHeaderField != 0), draw
@@ -1278,7 +1311,7 @@ static int editCell(int col, int row, CellEditAction action) {
         if (phraseRows[row].volume != EMPTY_VALUE_16) lastVolume = phraseRows[row].volume;
       }
     }
-    if (handled) {
+    if (handled && currentScreen == &screenPhrase) {
       drawField(1, row, CellState::normal);
       drawField(2, row, CellState::normal);
     }
@@ -1762,6 +1795,21 @@ static int inputScreenNavigation(int keys, int tapCount) {
 
 static int onInput(int isKeyDown, int keys, int tapCount) {
   EditHistoryScope history("Phrase edit");
+  if (!isFxEdit && screen.selectMode == 0 && screen.cursorCol == 0 && patternHeaderField == 0) {
+    auto result = noteZoomTap.input(isKeyDown, keys, tapCount);
+    if (result == NoteZoomTap::Result::wait) return 1;
+    if (result == NoteZoomTap::Result::singleThenWait) {
+      onEdit(0, screen.cursorRow, CellEditAction::tap);
+      canonicalFinishEdit();
+      fullRedraw();
+      return 1;
+    }
+    if (result == NoteZoomTap::Result::zoom) {
+      trackNoteEntry[*pSongTrack] = {lastNote, lastInstrument, lastVolume, true};
+      compactScreenOpen(*pChainRow * 16 + screen.cursorRow);
+      return 1;
+    }
+  } else noteZoomTap.cancel();
   if ((isFxEdit || canonicalEditPending || (isKeyDown && screen.selectMode == 1 && (keys & keyOpt))) &&
       !editHistoryCapture(EditObject::phrase, phraseIdx)) return 1;
   // ── Pattern header navigation (simplified view only) ──────────────────────
@@ -2156,6 +2204,143 @@ int phraseKeyJazzHandleRawKey(InputCode input, int isDown) {
 }
 
 #endif // DESKTOP_BUILD
+
+void phraseScreenCancelNoteTap() {
+  noteZoomTap.cancel();
+}
+
+void phraseScreenOpenNote(int row) {
+  if (compactPhraseAt(&chipnomadState->project, *pSongRow, *pSongTrack, row) < 0) {
+    screenMessage(MESSAGE_TIME_ERROR, "End of track: no phrase to zoom");
+    return;
+  }
+  *pChainRow = row / 16;
+  zoomNoteRow = row % 16;
+  screenSetup(&screenPhrase, -2);
+}
+
+bool phraseScreenEditNotes(const std::vector<CompactNoteEdit>& edits) {
+  if (edits.empty()) return true;
+  EditHistoryScope history("Multitrack notes");
+  Project* p = &chipnomadState->project;
+  for (size_t i = 0; i < edits.size(); ++i) {
+    const auto& edit = edits[i];
+    if (compactPhraseAt(p, *pSongRow, edit.track, edit.row) < 0 ||
+        edit.pastedNote < -1 || edit.pastedNote > 255) {
+      screenMessage(MESSAGE_TIME_ERROR, "End of track: edit cancelled");
+      return false;
+    }
+    for (size_t j = 0; edit.pastedNote >= 0 && j < i; ++j) {
+      const auto& previous = edits[j];
+      bool sameReference = p->song[*pSongRow][edit.track] == p->song[*pSongRow][previous.track] &&
+        edit.row / 16 == previous.row / 16;
+      if (edit.row % 16 == previous.row % 16 &&
+          compactPhraseAt(p, *pSongRow, edit.track, edit.row) ==
+          compactPhraseAt(p, *pSongRow, previous.track, previous.row) &&
+          edit.pastedNote != previous.pastedNote &&
+          (sameReference || (!canonicalSimplifiedActive && p->viewMode == ViewMode::classic))) {
+        screenMessage(MESSAGE_TIME_ERROR, "Shared notes: paste targets conflict");
+        return false;
+      }
+    }
+  }
+  if (!editHistoryCapture(EditObject::playhead)) return false;
+  struct PreparedBar {
+    int index, bar, phrase, original;
+    uint8_t transpose;
+  };
+  std::vector<PreparedBar> prepared;
+  const bool legacy = p->viewMode == ViewMode::simplified;
+  auto rollback = [&]() {
+    for (const auto& bar : prepared) {
+      if (bar.phrase == bar.original) continue;
+      if (legacy) {
+        p->patterns[bar.index].bars[bar.bar].phrase = bar.original;
+        p->patterns[bar.index].bars[bar.bar].transpose = bar.transpose;
+      } else p->chains[bar.index].rows[bar.bar].phrase = bar.original;
+      phraseClear(&p->phrases[bar.phrase]);
+    }
+  };
+  for (const auto& edit : edits) {
+    int index = p->song[*pSongRow][edit.track], bar = edit.row / 16;
+    bool ready = false;
+    for (const auto& item : prepared)
+      if (item.index == index && item.bar == bar) ready = true;
+    if (ready) continue;
+    int original = compactPhraseAt(p, *pSongRow, edit.track, edit.row);
+    uint8_t transpose = legacy ? p->patterns[index].bars[bar].transpose :
+      p->chains[index].rows[bar].transpose;
+    if (!editHistoryCapture(legacy ? EditObject::pattern : EditObject::chain, index) ||
+        !editHistoryCapture(EditObject::phrase, original)) {
+      rollback();
+      return false;
+    }
+    int exclusive = legacy ? patternEnsureBarExclusive(p, nullptr, index, bar, edit.track) :
+      canonicalSimplifiedActive ? chainEnsureBarExclusive(p, index, bar, edit.track) : original;
+    if (exclusive == EMPTY_VALUE_16) {
+      rollback();
+      screenMessage(MESSAGE_TIME_ERROR, "No free phrase: edit cancelled");
+      return false;
+    }
+    if (legacy) p->patterns[index].bars[bar].transpose = transpose;
+    prepared.push_back({index, bar, exclusive, original, transpose});
+  }
+  const int oldTrack = *pSongTrack, oldBar = *pChainRow, oldRow = screen.cursorRow;
+  const int oldPhrase = phraseIdx;
+  PhraseRow* oldRows = phraseRows;
+  const uint8_t oldNote = lastNote, oldInstrument = lastInstrument;
+  const uint16_t oldVolume = lastVolume;
+  std::vector<std::pair<int, int>> visited;
+  for (const auto& edit : edits) {
+    int phrase = compactPhraseAt(p, *pSongRow, edit.track, edit.row), row = edit.row % 16;
+    std::pair<int, int> cell(phrase, row);
+    if (std::find(visited.begin(), visited.end(), cell) != visited.end()) continue;
+    visited.push_back(cell);
+    *pSongTrack = edit.track;
+    *pChainRow = edit.row / 16;
+    screen.cursorRow = row;
+    phraseIdx = phrase;
+    phraseRows = p->phrases[phrase].rows;
+    auto& entry = trackNoteEntry[edit.track];
+    if (!entry.initialized) {
+      uint8_t instrument = lookupInstrument(p, *pSongRow, *pChainRow, row, edit.track);
+      entry.instrument = instrument == EMPTY_VALUE_8 ? 0 : instrument;
+      if (phraseRows[row].note < p->pitchTable.length) entry.note = phraseRows[row].note;
+      if (phraseRows[row].volume != EMPTY_VALUE_16) entry.volume = phraseRows[row].volume;
+      entry.initialized = true;
+    }
+    lastNote = entry.note;
+    lastInstrument = entry.instrument;
+    lastVolume = entry.volume;
+    if (edit.pastedNote >= 0) {
+      if (edit.pastedNote != EMPTY_VALUE_8 && edit.pastedNote != NOTE_OFF &&
+          phraseRows[row].note == EMPTY_VALUE_8)
+        editCell(0, row, CellEditAction::tap);
+      phraseRows[row].note = (uint8_t)edit.pastedNote;
+      if (edit.pastedNote < p->pitchTable.length) lastNote = (uint8_t)edit.pastedNote;
+    } else editCell(0, row, edit.action);
+    entry = {lastNote, lastInstrument, lastVolume, true};
+  }
+  *pSongTrack = oldTrack;
+  *pChainRow = oldBar;
+  screen.cursorRow = oldRow;
+  phraseIdx = oldPhrase;
+  phraseRows = oldRows;
+  lastNote = oldNote;
+  lastInstrument = oldInstrument;
+  lastVolume = oldVolume;
+  if (canonicalSimplifiedActive && !legacy) {
+    for (const auto& bar : prepared) {
+      int reconciled = chainReconcileEditedBar(p, bar.index, bar.bar,
+        bar.phrase != bar.original ? bar.phrase : -1);
+      if (reconciled == EMPTY_VALUE_16)
+        screenMessage(MESSAGE_TIME_ERROR, "Edited bar could not be reconciled");
+    }
+  }
+  projectModified = 1;
+  chipnomadQueueProjectRefresh(chipnomadState);
+  return true;
+}
 
 const AppScreen screenPhrase = {
   .init = init,
