@@ -863,8 +863,8 @@ selection gestures and popups retain their existing double-tap actions.
 The compact view shows the current Song row's chains (Classic) or patterns
 (Simplified), with one note column per track. Left/right changes tracks;
 up/down scrolls continuously through the bars, including passages longer than
-64 steps. Row numbers and lengths use hexadecimal; every sixteenth step has
-a bar separator. Each track shows **END** at its own boundary and blank,
+64 steps. Row numbers use hexadecimal; every sixteenth step has a bar
+separator. Each track shows **END** at its own boundary and blank,
 read-only cells afterwards. Browsing, editing or zooming beyond that boundary
 never repeats or extends its contents. Use the existing full editors to create
 or lengthen tracks.

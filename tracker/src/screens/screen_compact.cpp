@@ -48,7 +48,7 @@ static int rowCount() {
 
 static void drawStatic() {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
-  gfxPrintf(0, 0, "NOTES  Song %02X", *pSongRow);
+  gfxPrint(0, 0, "NOTES");
   gfxSetFgColor(appSettings.colorScheme.textInfo);
   gfxPrint(23, 0, "EDIT x2: zoom");
 }
@@ -68,8 +68,6 @@ static void drawField(int track, int row, CellState state) {
       playing->chainRow * 16 + playing->phraseRow == row)
     gfxSetFgColor(appSettings.colorScheme.playMarkers);
   gfxPrint(4 + track * 4, 3 + row - grid.topRow, text);
-  gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrint(7 + track * 4, 3 + row - grid.topRow, (row % 16 == 0) ? ":" : " ");
 }
 
 static void drawRowHeader(int row, CellState state) {
@@ -84,9 +82,6 @@ static void drawColHeader(int track, CellState state) {
   gfxSetFgColor(state == CellState::focus ?
     appSettings.colorScheme.cursor : appSettings.colorScheme.textInfo);
   gfxPrintf(4 + track * 4, 2, "T%d ", track + 1);
-  gfxSetFgColor(appSettings.colorScheme.textInfo);
-  gfxPrintf(4 + track * 4, 1, "%03X",
-    compactTrackLength(&chipnomadState->project, *pSongRow, track) * 16);
 }
 
 static void drawCursor(int track, int row) {
