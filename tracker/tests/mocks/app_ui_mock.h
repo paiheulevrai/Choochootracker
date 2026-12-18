@@ -17,6 +17,7 @@ extern uint8_t mockTableMidiInstrument, mockPoolMidiInstrument;
 extern int mockEnvelopePreviewCount;
 extern int mockEnvelopePreviewRows;
 extern int mockBitmapDrawCount, mockBitmapDrawRow;
+extern std::vector<int> mockVerticalMeterColumns;
 extern std::vector<uint8_t> mockScopePixels;
 extern int mockAudioReconfigureResult, mockAudioReconfigureCalls, mockAudioReconfigureRate, mockAudioReconfigureSize, mockAudioCpuLoad;
 extern int mockAudioRestartResult, mockAudioRestartCalls;

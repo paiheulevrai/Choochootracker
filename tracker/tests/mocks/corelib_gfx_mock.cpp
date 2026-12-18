@@ -13,6 +13,7 @@ static int foreground;
 int mockTextRight, mockTextBottom;
 int mockCursorX, mockCursorY, mockCursorWidth;
 int mockBitmapDrawCount, mockBitmapDrawRow;
+std::vector<int> mockVerticalMeterColumns;
 std::vector<uint8_t> mockScopePixels;
 
 int gfxSetup(int *screenWidth, int* screenHeight) { return 0; }
@@ -70,6 +71,8 @@ void gfxBitmapFree(Bitmap* bitmap) { if (bitmap) { free(bitmap->data); free(bitm
 void gfxDrawBitmap(Bitmap* bitmap, int col, int row) {
   ++mockBitmapDrawCount;
   mockBitmapDrawRow = row;
+  if (row == 9 && bitmap->widthChars == 2 && bitmap->heightChars == 6)
+    mockVerticalMeterColumns.push_back(col);
   if (col == 0 && row == 0 && bitmap->widthChars == 40 && bitmap->heightChars == 2)
     mockScopePixels.assign(bitmap->data, bitmap->data + bitmap->widthPixels * bitmap->heightPixels);
 }

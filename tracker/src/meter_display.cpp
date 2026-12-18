@@ -21,10 +21,20 @@ static Bitmap* sized(Bitmap*& bitmap, int columns, int rows) {
   return bitmap;
 }
 
+static float meterPosition(float db) {
+  const float normalized = std::max(0.0f, std::min(1.0f, (db + 48.0f) / 48.0f));
+  // Expand the upper dB range without changing the -48 and 0 dB endpoints.
+  return normalized * normalized;
+}
+
 int monitorMeterHeight(float peak, int height) {
   if (!std::isfinite(peak) || peak <= 0 || height <= 0) return 0;
-  float db = 20.0f * log10f(peak);
-  return std::max(0, std::min(height, (int)ceilf((db + 48.0f) * height / 48.0f)));
+  return (int)ceilf(meterPosition(20.0f * log10f(peak)) * height);
+}
+
+static int meterZone(int level, int size) {
+  return level >= (int)(meterPosition(-3.0f) * size) ? 2 :
+         level >= (int)(meterPosition(-12.0f) * size) ? 1 : 0;
 }
 
 static void drawStereoMeter(float leftPeak, float rightPeak, int col, int row) {
@@ -37,8 +47,7 @@ static void drawStereoMeter(float leftPeak, float rightPeak, int col, int row) {
     gfxBitmapClear(meter);
     const int pixels = monitorMeterHeight(channel ? rightPeak : leftPeak, h - 2);
     for (int level = 0; level < pixels; ++level) {
-      int zone = level >= (h - 2) * 15 / 16 ? 2 : level >= (h - 2) * 3 / 4 ? 1 : 0;
-      if (zone != band) continue;
+      if (meterZone(level, h - 2) != band) continue;
       int left = channel ? w / 2 + 1 : w / 2 - w / 5;
       int right = channel ? w / 2 + w / 5 : w / 2 - 1;
       for (int x = left; x < right; ++x)
@@ -56,6 +65,55 @@ void monitorDisplayDrawMeter(int track, int col, int row) {
 
 void monitorDisplayDrawMasterMeter(int col, int row) {
   drawStereoMeter(monitorDisplayMasterPeak(0), monitorDisplayMasterPeak(1), col, row);
+}
+
+void monitorMeterDrawVerticalScale(Bitmap* bitmap) {
+  if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
+  const int w = bitmap->widthPixels, h = bitmap->heightPixels;
+  for (int db = -48; db <= 0; ++db) {
+    const int y = h - 1 - (int)roundf(meterPosition((float)db) * (h - 1));
+    const int length = std::min(w, db % 6 == 0 ? 3 : 1);
+    for (int x = w - length; x < w; ++x) bitmap->data[y * w + x] = 255;
+  }
+}
+
+void monitorMeterDrawVerticalBand(Bitmap* bitmap, float leftPeak, float rightPeak, int band) {
+  if (!bitmap || !bitmap->data || bitmap->widthPixels < 8 || bitmap->heightPixels <= 0 ||
+      band < 0 || band > 2) return;
+  const int w = bitmap->widthPixels, h = bitmap->heightPixels;
+  const int half = (w - 4) / 2;
+  for (int channel = 0; channel < 2; ++channel) {
+    const int fill = monitorMeterHeight(channel ? rightPeak : leftPeak, h);
+    const int start = channel ? half : 0;
+    const int end = channel ? 2 * half - 1 : half - 1;
+    for (int level = 0; level < fill; ++level) {
+      if (meterZone(level, h) != band) continue;
+      for (int x = start; x < end; ++x) bitmap->data[(h - 1 - level) * w + x] = 255;
+    }
+  }
+}
+
+void monitorDisplayDrawTrackVerticalMeter(int track, int col, int row, int height) {
+  if (track < 0 || track >= PROJECT_MAX_TRACKS || height <= 0) return;
+  static Bitmap* vertical = nullptr;
+  if (!sized(vertical, 2, height)) {
+    screenMessage(MESSAGE_TIME_ERROR, "Cannot allocate level meter");
+    return;
+  }
+  const auto cs = appSettings.colorScheme;
+  gfxSetBgColor(cs.background);
+  gfxClearRect(col, row, 2, height);
+  const float left = monitorDisplayTrackPeak(track, 0), right = monitorDisplayTrackPeak(track, 1);
+  for (int band = 0; band < 3; ++band) {
+    gfxBitmapClear(vertical);
+    monitorMeterDrawVerticalBand(vertical, left, right, band);
+    gfxSetFgColor(band == 2 ? 0xff0000 : band == 1 ? cs.textTitles : cs.textInfo);
+    gfxDrawBitmap(vertical, col, row);
+  }
+  gfxBitmapClear(vertical);
+  monitorMeterDrawVerticalScale(vertical);
+  gfxSetFgColor(cs.textDefault);
+  gfxDrawBitmap(vertical, col, row);
 }
 
 // Horizontal 1-row meter for the audio input settings screen. Same 48 dB /
@@ -84,7 +142,7 @@ void monitorMeterDrawScale(Bitmap* bitmap) {
   if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
   const int w = bitmap->widthPixels, h = bitmap->heightPixels;
   for (int db = -48; db <= 0; ++db) {
-    int x = ((db + 48) * (w - 1) + 24) / 48;
+    int x = (int)roundf(meterPosition((float)db) * (w - 1));
     int height = std::max(1, h / (db % 6 == 0 ? 2 : 4));
     for (int y = h - height; y < h; ++y)
       bitmap->data[y * w + x] = 255;
@@ -106,8 +164,7 @@ static void drawHorizontalMeterPeak(float peak, int col, int row, int width) {
   for (int band = 0; band < 3; ++band) {
     gfxBitmapClear(horizontal);
     for (int x = 0; x < fill; ++x) {
-      int zone = x * 48 >= w * 45 ? 2 : x * 48 >= w * 36 ? 1 : 0;
-      if (zone != band) continue;
+      if (meterZone(x, w) != band) continue;
       for (int y = 0; y < h; ++y) horizontal->data[y * w + x] = 255;
     }
     gfxSetFgColor(band == 2 ? 0xff0000 : band == 1 ? cs.textTitles : cs.textInfo);

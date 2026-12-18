@@ -67,6 +67,14 @@ TEST_CASE("Vertical mixer preserves track controls, master actions and view mapp
   CHECK(data->cursorCol == 5);
   data->drawStatic();
   data->drawField(5, 6, CellState::normal);
+  CHECK(std::string(&mockGfxCells[9][24], 2) == "  ");
+  mockVerticalMeterColumns.clear();
+  testMasterMixer.draw();
+  for (int track = 0; track < PROJECT_MAX_TRACKS; ++track) {
+    CHECK(std::count(mockVerticalMeterColumns.begin(), mockVerticalMeterColumns.end(),
+                     4 + track * 4) == 4);
+  }
+  CHECK(mockVerticalMeterColumns.size() == PROJECT_MAX_TRACKS * 4);
   CHECK(std::string(&mockGfxCells[2][24], 2) == "T6");
   CHECK(std::string(&mockGfxCells[17][0], 6) == "MASTER");
   auto& project = chipnomadState->project;

@@ -2218,8 +2218,9 @@ The Mixer is the leftmost main screen. It displays CPU load and clipping warning
 
 Double-tap **OPT** on the Mixer page to switch between the original horizontal
 layout and vertical channel strips. In the vertical view, tracks are columns:
-Tilt, PAN, reverb, delay, mute and solo sit above a level fader. The fader
-shows the set track level, not the audio peak. Move down to **LVL** to edit it,
+Tilt, PAN, reverb, delay, mute and solo sit above stereo peak meters. Each
+meter spans -48 to 0 dBFS, with a mark per dB and a longer mark every 6 dB.
+Move down to **LVL** to edit the track level,
 and farther down to the master **EQ**, **FX** and **LEVEL** controls. The
 stereo image and spectrum remain available in the horizontal view. Reverb
 and delay pages use the same shortcuts in either layout.
@@ -2230,9 +2231,10 @@ master FX and EQ screens show a horizontal peak meter: track meters follow
 the selected track after its processing, while master meters follow the final
 output. The red end of the meter indicates a level near full scale.
 Horizontal meters, including audio input meters, have a fixed -48 to 0 dBFS
-scale: a small tick every 1 dB and a longer tick every 6 dB. The scale remains
-visible at silence, and the fill is drawn at pixel resolution. At very small
-font sizes or meter widths, adjacent graduations can share a pixel.
+scale: a small tick every 1 dB and a longer tick every 6 dB. Horizontal and
+vertical meters use the same nonlinear dB scale, giving the -10 to 0 dBFS
+range more space. The scale remains visible at silence, and the fill is drawn
+at pixel resolution. At very small sizes, adjacent graduations can share a pixel.
 
 Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to the reverb or delay:
 

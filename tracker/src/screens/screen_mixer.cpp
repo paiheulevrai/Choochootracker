@@ -242,12 +242,7 @@ static void drawField(int col, int row, CellState state) {
       else if (row == 3) gfxPrint(x, y, byteToHex(controlFromRange(p->trackDelaySend[col], 100)));
       else if (row == 4) gfxPrint(x, y, audioManager.trackStates[col] == TRACK_MUTED ? "*" : "-");
       else if (row == 5) gfxPrint(x, y, audioManager.trackStates[col] == TRACK_SOLO ? "*" : "-");
-      else {
-        gfxPrint(x, y, byteToHex(controlFromRange(p->trackVolume[col], 100)));
-        const int level = (p->trackVolume[col] * 6 + 99) / 100;
-        gfxSetFgColor(appSettings.colorScheme.textInfo);
-        for (int i = 0; i < 6; ++i) gfxPrint(x, 14 - i, i < level ? "##" : "||");
-      }
+      else gfxPrint(x, y, byteToHex(controlFromRange(p->trackVolume[col], 100)));
       return;
     }
     if (row == PROJECT_MAX_TRACKS) {
@@ -412,6 +407,7 @@ static void draw(void) {
   if (mixerPage == 0) {
     if (verticalMixer) {
       for (int track = 0; track < PROJECT_MAX_TRACKS; ++track) {
+        monitorDisplayDrawTrackVerticalMeter(track, 4 + track * 4, 9, 6);
         gfxSetFgColor(chipnomadState->trackClipping[track] ? appSettings.colorScheme.warning :
                       appSettings.colorScheme.textDefault);
         gfxPrint(6 + track * 4, 2, chipnomadState->trackClipping[track] ? "!" : " ");
