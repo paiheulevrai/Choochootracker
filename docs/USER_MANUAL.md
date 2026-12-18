@@ -2219,7 +2219,8 @@ The Mixer is the leftmost main screen. It displays CPU load and clipping warning
 Double-tap **OPT** on the Mixer page to switch between the original horizontal
 layout and vertical channel strips. In the vertical view, tracks are columns:
 Tilt, PAN, reverb, delay, mute and solo sit above stereo peak meters. Each
-meter spans -48 to 0 dBFS, with a mark per dB and a longer mark every 6 dB.
+meter spans -48 to 0 dBFS, with longer marks every 6 dB and shorter 1 dB marks
+where space permits.
 Move down to **LVL** to edit the track level,
 and farther down to the master **EQ**, **FX** and **LEVEL** controls. The
 stereo image and spectrum remain available in the horizontal view. Reverb

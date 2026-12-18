@@ -40,16 +40,33 @@ TEST_CASE("Horizontal and vertical ticks align with the same nonlinear peak scal
     const int fill = monitorMeterHeight(powf(10.0f, db / 20.0f), 192);
     const int first = std::max(0, fill - 1);
     const int last = std::min(192, fill + 1);
-    bool found = false;
+    bool horizontalFound = false, verticalFound = false;
     for (int x = first; x <= last; ++x) {
-      if (hpixels[15 * 193 + x] && vpixels[(192 - x) * 16 + 15]) {
-        if (db % 6 != 0 ||
-            (hpixels[8 * 193 + x] && vpixels[(192 - x) * 16 + 13]))
-          found = true;
-      }
+      if (hpixels[(db % 6 == 0 ? 8 : 15) * 193 + x]) horizontalFound = true;
+      if (vpixels[(192 - x) * 16 + (db % 6 == 0 ? 12 : 15)]) verticalFound = true;
     }
-    CHECK(found);
+    CHECK(horizontalFound);
+    if (db % 6 == 0 || db >= -24) CHECK(verticalFound);
   }
+}
+
+TEST_CASE("Vertical ticks are legible and do not cover the stereo bars") {
+  Bitmap bitmap = {};
+  bitmap.widthPixels = 32;
+  bitmap.heightPixels = 193;
+  std::vector<uint8_t> pixels(32 * 193, 0);
+  bitmap.data = pixels.data();
+  monitorMeterDrawVerticalScale(&bitmap);
+  CHECK(pixels[84 * 32 + 24] == 255); // -12 dB: long mark
+  CHECK(pixels[84 * 32 + 23] == 0);
+  CHECK(pixels[8 * 32 + 28] == 255);  // -1 dB: short mark
+  CHECK(pixels[8 * 32 + 27] == 0);
+  CHECK(pixels[9 * 32 + 31] == 0);    // space between marks
+  std::fill(pixels.begin(), pixels.end(), 0);
+  monitorMeterDrawVerticalBand(&bitmap, 1.0f, 1.0f, 0);
+  CHECK(pixels[192 * 32 + 22] == 255);
+  for (int y = 0; y < 193; ++y)
+    for (int x = 23; x < 32; ++x) CHECK(pixels[y * 32 + x] == 0);
 }
 
 TEST_CASE("Horizontal meter scale stays within narrow and resized bitmaps") {

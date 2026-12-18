@@ -67,13 +67,32 @@ void monitorDisplayDrawMasterMeter(int col, int row) {
   drawStereoMeter(monitorDisplayMasterPeak(0), monitorDisplayMasterPeak(1), col, row);
 }
 
+static int verticalScaleWidth(int width) {
+  return std::min(width, std::max(4, width / 4));
+}
+
 void monitorMeterDrawVerticalScale(Bitmap* bitmap) {
   if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
   const int w = bitmap->widthPixels, h = bitmap->heightPixels;
-  for (int db = -48; db <= 0; ++db) {
-    const int y = h - 1 - (int)roundf(meterPosition((float)db) * (h - 1));
-    const int length = std::min(w, db % 6 == 0 ? 3 : 1);
-    for (int x = w - length; x < w; ++x) bitmap->data[y * w + x] = 255;
+  const int scaleWidth = verticalScaleWidth(w);
+  int lastMinorY = -2;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int db = 0; db >= -48; --db) {
+      const bool major = db % 6 == 0;
+      if (major != (pass == 0)) continue;
+      const int y = h - 1 - (int)roundf(meterPosition((float)db) * (h - 1));
+      if (!major) {
+        bool crowded = y - lastMinorY < 2;
+        for (int majorDb = 0; !crowded && majorDb >= -48; majorDb -= 6) {
+          const int majorY = h - 1 - (int)roundf(meterPosition((float)majorDb) * (h - 1));
+          crowded = std::abs(y - majorY) < 2;
+        }
+        if (crowded) continue;
+        lastMinorY = y;
+      }
+      const int length = major ? scaleWidth : std::min(scaleWidth, std::max(2, scaleWidth / 2));
+      for (int x = w - length; x < w; ++x) bitmap->data[y * w + x] = 255;
+    }
   }
 }
 
@@ -81,7 +100,7 @@ void monitorMeterDrawVerticalBand(Bitmap* bitmap, float leftPeak, float rightPea
   if (!bitmap || !bitmap->data || bitmap->widthPixels < 8 || bitmap->heightPixels <= 0 ||
       band < 0 || band > 2) return;
   const int w = bitmap->widthPixels, h = bitmap->heightPixels;
-  const int half = (w - 4) / 2;
+  const int half = (w - verticalScaleWidth(w)) / 2;
   for (int channel = 0; channel < 2; ++channel) {
     const int fill = monitorMeterHeight(channel ? rightPeak : leftPeak, h);
     const int start = channel ? half : 0;
