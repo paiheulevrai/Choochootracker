@@ -46,6 +46,8 @@ const AppScreen screenTitle = {nullptr, nullptr, noOp, noOp, ignoreInput};
 const AppScreen screenPhrase = {nullptr, nullptr, noOp, noOp, ignoreInput};
 const AppScreen screenCompact = {nullptr, nullptr, noOp, noOp, ignoreInput};
 void screenCancelNoteZoom() {}
+void compactScreenOpen(int) {}
+int compactPhraseAt(const Project*, int, int, int) { return -1; }
 int phraseScreenRecordMidi(uint8_t, uint8_t, uint8_t) { return 1; }
 uint8_t mockPhraseMidiInstrument = EMPTY_VALUE_8;
 uint8_t phraseScreenMidiInstrument(void) { return mockPhraseMidiInstrument; }

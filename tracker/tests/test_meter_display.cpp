@@ -18,16 +18,16 @@ TEST_CASE("Horizontal meter draws every dB and stronger six dB marks") {
   Bitmap bitmap = {};
   bitmap.widthPixels = 193;
   bitmap.heightPixels = 16;
-  std::vector<uint8_t> pixels(bitmap.widthPixels * bitmap.heightPixels, 0);
+  std::vector<uint8_t> pixels(size_t(bitmap.widthPixels) * bitmap.heightPixels, 0);
   bitmap.data = pixels.data();
   monitorMeterDrawScale(&bitmap);
   for (int db = -48; db <= 0; ++db) {
     int x = (db + 48) * 4;
     int height = db % 6 == 0 ? 8 : 4;
     for (int y = 0; y < 16; ++y)
-      CHECK(pixels[y * 193 + x] == (y >= 16 - height ? 255 : 0));
+      CHECK(pixels[size_t(y) * 193 + x] == (y >= 16 - height ? 255 : 0));
     if (x + 1 < 193)
-      for (int y = 0; y < 16; ++y) CHECK(pixels[y * 193 + x + 1] == 0);
+      for (int y = 0; y < 16; ++y) CHECK(pixels[size_t(y) * 193 + x + 1] == 0);
   }
 }
 
@@ -37,7 +37,7 @@ TEST_CASE("Horizontal meter scale stays within narrow and resized bitmaps") {
       Bitmap bitmap = {};
       bitmap.widthPixels = width;
       bitmap.heightPixels = height;
-      std::vector<uint8_t> pixels(width * height + 2, 17);
+      std::vector<uint8_t> pixels(size_t(width) * height + 2, 17);
       std::fill(pixels.begin() + 1, pixels.end() - 1, 0);
       bitmap.data = pixels.data() + 1;
       monitorMeterDrawScale(&bitmap);
