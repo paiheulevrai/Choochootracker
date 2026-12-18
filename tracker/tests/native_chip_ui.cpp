@@ -405,17 +405,17 @@ int main(int argc,char** argv){
     editHistoryClear();
     projectModified = 0;
     const auto original = std::make_unique<Project>(p);
-    auto doubleEdit = [&]() {
+    auto doubleOpt = [&]() {
       appResetInputState();
-      appButton(keyEdit, true); appButton(keyEdit, false);
-      appButton(keyEdit, true); appButton(keyEdit, false);
+      appButton(keyOpt, true); appButton(keyOpt, false);
+      appButton(keyOpt, true); appButton(keyOpt, false);
     };
-    doubleEdit();
-    require(currentScreen == &screenCompact, "double EDIT opens compact notes");
+    doubleOpt();
+    require(currentScreen == &screenCompact, "double OPT opens compact notes");
     require(!memcmp(original.get(), &p, sizeof(Project)) && !projectModified &&
       !editHistoryCanUndo(), "zoom does not edit, allocate or dirty the song");
     require(chipnomadGetPlaybackStatus(chipnomadState)->tracks[0].mode == PlaybackMode::stopped,
-      "double EDIT does not audition");
+      "double OPT does not audition");
     capture("compact-eight-tracks");
     require(compactTrackLength(&p, 0, 0) == 4 &&
       compactTrackLength(&p, 0, 1) == 2, "independent structural lengths");
@@ -423,17 +423,17 @@ int main(int argc,char** argv){
       compactPhraseAt(&p, 0, 0, 63) == 3, "short track ends, long track spans 64 lines");
     for (int i = 0; i < 17; ++i) appChord(0, keyDown);
     appChord(0, keyRight);
-    doubleEdit();
+    doubleOpt();
     require(currentScreen == &screenPhrase && *pSongTrack == 1 && *pChainRow == 1,
       "compact zoom resolves exact track and bar");
     int x, y, width;
     gfxGetCursor(&x, &y, &width);
     require(x == 3 && y == 4, "compact row 17 opens detailed step 1");
-    doubleEdit();
-    require(currentScreen == &screenCompact, "double EDIT zooms out again");
+    doubleOpt();
+    require(currentScreen == &screenCompact, "double OPT zooms out again");
     for (int i = 0; i < 15; ++i) appChord(0, keyDown);
     const auto beforeTail = std::make_unique<Project>(p);
-    doubleEdit();
+    doubleOpt();
     require(currentScreen == &screenCompact && !memcmp(beforeTail.get(), &p, sizeof(Project)),
       "zoom at short track end stays put without extension");
     require(!phraseScreenEditNotes({{0, 0, CellEditAction::increase},
@@ -444,19 +444,18 @@ int main(int argc,char** argv){
     appDraw();
     appResetInputState();
     appButton(keyEdit, true); appButton(keyEdit, false);
-    require(p.phrases[0].rows[1].note == EMPTY_VALUE_8, "single EDIT waits for double-tap window");
+    require(p.phrases[0].rows[1].note != EMPTY_VALUE_8, "single EDIT inserts immediately");
     MainLoopEventData tick = {};
     tick.type = MainLoopEvent::tick;
     for (int i = 0; i <= appSettings.doubleTapFrames; ++i) appOnEvent(tick);
     appDraw();
-    require(p.phrases[0].rows[1].note != EMPTY_VALUE_8, "expired single EDIT inserts once");
+    require(currentScreen == &screenCompact, "single EDIT stays in compact notes");
     appChord(0, keyDown);
     appResetInputState();
     appButton(keyEdit, true); appButton(keyEdit, false);
-    appResetInputState();
-    for (int i = 0; i <= appSettings.doubleTapFrames; ++i) appOnEvent(tick);
-    appDraw();
-    require(p.phrases[0].rows[2].note == EMPTY_VALUE_8, "focus/input reset cancels delayed entry");
+    appButton(keyEdit, true); appButton(keyEdit, false);
+    require(currentScreen == &screenCompact && p.phrases[0].rows[2].note != EMPTY_VALUE_8,
+      "double EDIT does not zoom");
     appResetInputState();
     editHistoryClear();
     require(phraseScreenEditNotes({{0, 0, CellEditAction::increase}}), "edit a compact note");

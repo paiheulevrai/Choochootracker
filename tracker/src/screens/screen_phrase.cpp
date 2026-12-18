@@ -20,7 +20,7 @@
 static int phraseIdx = 0;
 static PhraseRow *phraseRows = NULL;
 static int isFxEdit = 0;
-static NoteZoomTap noteZoomTap;
+static DoubleOptTap noteZoomTap;
 static int zoomNoteRow = -1;
 struct NoteEntryContext {
   uint8_t note = 48;
@@ -475,12 +475,6 @@ static void selectionUpdateHint(void) {
 
 static void draw(void) {
   if (isFxEdit) return;
-  if (noteZoomTap.takeSingle(appTapSequenceOpen(keyEdit))) {
-    onEdit(0, screen.cursorRow, CellEditAction::tap);
-    canonicalFinishEdit();
-    chipnomadQueueProjectRefresh(chipnomadState);
-    fullRedraw();
-  }
 
   // ── Pattern header cursor (simplified view only) ─────────────────────────
   // When the cursor is on the pattern header (patternHeaderField != 0), draw
@@ -1796,15 +1790,7 @@ static int inputScreenNavigation(int keys, int tapCount) {
 static int onInput(int isKeyDown, int keys, int tapCount) {
   EditHistoryScope history("Phrase edit");
   if (!isFxEdit && screen.selectMode == 0 && screen.cursorCol == 0 && patternHeaderField == 0) {
-    auto result = noteZoomTap.input(isKeyDown, keys, tapCount);
-    if (result == NoteZoomTap::Result::wait) return 1;
-    if (result == NoteZoomTap::Result::singleThenWait) {
-      onEdit(0, screen.cursorRow, CellEditAction::tap);
-      canonicalFinishEdit();
-      fullRedraw();
-      return 1;
-    }
-    if (result == NoteZoomTap::Result::zoom) {
+    if (noteZoomTap.input(isKeyDown, keys, tapCount)) {
       trackNoteEntry[*pSongTrack] = {lastNote, lastInstrument, lastVolume, true};
       compactScreenOpen(*pChainRow * 16 + screen.cursorRow);
       return 1;

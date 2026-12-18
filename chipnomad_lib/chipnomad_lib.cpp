@@ -3034,8 +3034,12 @@ static void processTrackMix(ChipNomadState* state, float* output, int frames) {
         sidechainFor(state, state->audioProject.trackInserts[t][1].module, state->insertValues[t][1])
       };
       ClapInsertProcessContext clapContext{state, t};
+      InsertMeter meters[2]{};
+      const bool monitoring = state->audioMonitor->enabled();
       state->insertChains[t]->process(samples, frames, state->insertValues[t], sidechain,
-        state->audioProject.ayWavetables, processClapInsert, &clapContext);
+        state->audioProject.ayWavetables, processClapInsert, &clapContext,
+        monitoring ? meters : nullptr);
+      if (monitoring) state->audioMonitor->addInsertMeters(t, meters);
     }
     if ((state->audioInputRoutedTrackMask | state->audioModTrackMask) & (1u << t))
       memcpy(state->audioInputTrackCurrent + (size_t)t * state->mixBufferSize,
@@ -3074,8 +3078,12 @@ static void processMasterMix(ChipNomadState* state, float* output, int frames,
       sidechainFor(state, state->audioProject.masterInserts[1].module, values[1])
     };
     ClapInsertProcessContext clapContext{state, PROJECT_MAX_TRACKS};
+    InsertMeter meters[2]{};
+    const bool monitoring = state->audioMonitor->enabled();
     state->masterInsertChain->process(output, frames, values, sidechain,
-      state->audioProject.ayWavetables, processClapInsert, &clapContext);
+      state->audioProject.ayWavetables, processClapInsert, &clapContext,
+      monitoring ? meters : nullptr);
+    if (monitoring) state->audioMonitor->addInsertMeters(PROJECT_MAX_TRACKS, meters);
   }
   for (int t = 0; t < state->audioProject.tracksCount; ++t)
     if ((state->masterSidechainExcludeMask & (1u << t)) &&

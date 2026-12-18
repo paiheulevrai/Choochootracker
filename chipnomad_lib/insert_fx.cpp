@@ -789,7 +789,7 @@ struct InsertChain::Impl {
   }
   void process(Slot& s, float* data, int frames, const uint8_t* incomingValues, const float* sidechain,
                const uint8_t (*wavetables)[32], int slotIndex,
-               InsertClapProcessor clapProcessor, void* clapContext) {
+               InsertClapProcessor clapProcessor, void* clapContext, InsertMeter* meter) {
     float increment = 1.0f / std::max(1.0f, rate * 0.005f);
     for (int offset = 0; offset < frames;) {
       if (s.switching && s.wet <= 0) {
@@ -800,6 +800,10 @@ struct InsertChain::Impl {
       if (s.module == insertOff || (target == 0 && s.wet == 0)) {
         offset = frames;
         continue;
+      }
+      if (meter && meter->module != s.module) {
+        *meter = {};
+        meter->module = s.module;
       }
       int n = std::min(block, frames - offset);
       if (s.switching) n = std::min(n, std::max(1, (int)ceilf(s.wet / increment)));
@@ -838,7 +842,8 @@ struct InsertChain::Impl {
           if (s.spatial) s.spatial->process(l, r, n, p, tickRate);
           break;
         case insertCompressor:
-          s.work.process(l, r, n, sidechain ? sidechain + offset : nullptr);
+          s.work.process(l, r, n, sidechain ? sidechain + offset : nullptr,
+                         meter ? &meter->reductionDb : nullptr);
           break;
         case insertDistortion:
           s.distortion.processReplacing(channels, channels, n);
@@ -851,6 +856,7 @@ struct InsertChain::Impl {
           break;
         case insertOTT:
           ott_dsp_process_stereo(s.ott[0], s.ott[1], l, r, l, r, n);
+          if (meter) ott_dsp_get_band_meter(s.ott[0], meter->bandsDb);
           break;
         case insertFinisher: {
           const float hp = p[0] > 0 ? coefficient(p[0], rate) : 0;
@@ -862,8 +868,10 @@ struct InsertChain::Impl {
           const float attack = 1.0f - expf(-1.0f / (0.0002f * rate));
           const float compressorRelease = 1.0f - expf(-1.0f / (0.027f * rate));
           const float colorFilter = coefficient(1800.0f, rate);
+          float minDynamicsGain = 1.0f, minClipGain = 1.0f;
           for (int i = 0; i < n; ++i) {
             float input[2] = {l[i], r[i]};
+            float compression = 1.0f;
             s.finisherFatness += smooth * (p[1] - s.finisherFatness);
             s.finisherColor += smooth * (p[2] - s.finisherColor);
             s.finisherGain += smooth * (gain - s.finisherGain);
@@ -879,10 +887,12 @@ struct InsertChain::Impl {
                 (detector - s.dynamicsSlow);
               const float targetCompression = s.dynamicsSlow > 0.9f
                 ? (0.9f + (s.dynamicsSlow - 0.9f) * 0.125f) / s.dynamicsSlow : 1.0f;
-              const float compression = 1.0f + s.finisherFatness * (targetCompression - 1.0f);
+              compression = 1.0f + s.finisherFatness * (targetCompression - 1.0f);
               for (int ch = 0; ch < 2; ++ch) {
                 const float x = input[ch] * compression;
                 const float saturated = x + s.finisherFatness * (softClip(x) - x);
+                if (meter && fabsf(x) > 0.000001f)
+                  minClipGain = std::min(minClipGain, fabsf(saturated / x));
                 s.held[ch] += colorFilter * (saturated - s.held[ch]);
                 input[ch] = saturated + s.finisherFatness * s.finisherColor *
                   (saturated - s.held[ch]);
@@ -896,7 +906,9 @@ struct InsertChain::Impl {
               const float magnitude = fabsf(x);
               if (magnitude > 0.75f) {
                 const float knee = std::min(1.0f, (magnitude - 0.75f) * 2.0f);
-                x = copysignf(0.75f + 0.25f * (2.0f * knee - knee * knee), x);
+                const float clipped = 0.75f + 0.25f * (2.0f * knee - knee * knee);
+                if (meter) minClipGain = std::min(minClipGain, clipped / magnitude);
+                x = copysignf(clipped, x);
               }
             }
             const float peak = std::max(fabsf(input[0]), fabsf(input[1]));
@@ -904,8 +916,15 @@ struct InsertChain::Impl {
             s.dynamicsGain = targetGain < s.dynamicsGain ? targetGain :
               s.dynamicsGain + release * (1.0f - s.dynamicsGain);
             s.dynamicsGain = std::min(s.dynamicsGain, targetGain);
+            if (meter) minDynamicsGain = std::min(minDynamicsGain, compression * s.dynamicsGain);
             l[i] = input[0] * s.dynamicsGain;
             r[i] = input[1] * s.dynamicsGain;
+          }
+          if (meter) {
+            meter->reductionDb = std::max(meter->reductionDb,
+              -20.0f * log10f(std::max(minDynamicsGain, 0.000001f)));
+            meter->clipDb = std::max(meter->clipDb,
+              -20.0f * log10f(std::max(minClipGain, 0.000001f)));
           }
           break;
         }
@@ -1347,9 +1366,11 @@ bool InsertChain::tailActive() const {
 }
 void InsertChain::process(float* data, int frames, const uint8_t v[2][8], const float* sidechain[2],
                           const uint8_t (*wavetables)[32], InsertClapProcessor clapProcessor,
-                          void* clapContext) {
+                          void* clapContext, InsertMeter* meters) {
+  if (meters) { meters[0] = {}; meters[1] = {}; }
   if (!ready()) return;
   for (int slot = 0; slot < 2; ++slot)
     impl_->process(impl_->slots[slot], data, frames, v[slot],
-      sidechain ? sidechain[slot] : nullptr, wavetables, slot, clapProcessor, clapContext);
+      sidechain ? sidechain[slot] : nullptr, wavetables, slot, clapProcessor, clapContext,
+      meters ? &meters[slot] : nullptr);
 }

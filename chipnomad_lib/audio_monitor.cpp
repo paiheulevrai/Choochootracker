@@ -40,6 +40,7 @@ void AudioMonitor::beginRender() {
   }
   memset(peaks_, 0, sizeof(peaks_));
   memset(masterPeaks_, 0, sizeof(masterPeaks_));
+  for (auto& chain : inserts_) for (auto& meter : chain) meter = {};
 }
 void AudioMonitor::beginChunk(int frames) {
   if (!enabled()) return;
@@ -50,6 +51,20 @@ void AudioMonitor::add(int track, int sampleIndex, float value) {
   if (!enabled()) return;
   if (chunkFrames_ && track >= 0 && track < PROJECT_MAX_TRACKS && sampleIndex >= 0 && sampleIndex < chunkFrames_ * 2)
     scratch_[track * chunkFrames_ * 2 + sampleIndex] += value;
+}
+
+void AudioMonitor::addInsertMeters(int track, const InsertMeter meters[2]) {
+  if (!enabled() || track < 0 || track > PROJECT_MAX_TRACKS || !meters) return;
+  for (int slot = 0; slot < 2; ++slot) {
+    auto& current = inserts_[track][slot];
+    const auto& next = meters[slot];
+    if (current.module != next.module) current = next;
+    else {
+      current.reductionDb = std::max(current.reductionDb, next.reductionDb);
+      current.clipDb = std::max(current.clipDb, next.clipDb);
+      for (int band = 0; band < 3; ++band) current.bandsDb[band] = next.bandsDb[band];
+    }
+  }
 }
 
 void AudioMonitor::finishChunk(const float* stereo, int frames, int sampleRate) {
@@ -97,6 +112,7 @@ void AudioMonitor::publish() {
     }
     memcpy(data.peaks, peaks_, sizeof(peaks_));
     memcpy(data.masterPeaks, masterPeaks_, sizeof(masterPeaks_));
+    memcpy(data.inserts, inserts_, sizeof(inserts_));
     slots_[slot].state.store(1, std::memory_order_release);
     published_.store(slot, std::memory_order_release);
     return;

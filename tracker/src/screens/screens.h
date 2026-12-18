@@ -140,6 +140,7 @@ extern const AppScreen screenMixerSettings;
 extern const AppScreen screenGraphicsSettings;
 extern const AppScreen screenBackgroundSettings;
 extern const AppScreen screenMixer;
+void screenMixerCancelDoubleOpt(void);
 extern const AppScreen screenSelectionPopup;
 int screenMixerGetPage(void);
 extern const AppScreen screenColorTheme;

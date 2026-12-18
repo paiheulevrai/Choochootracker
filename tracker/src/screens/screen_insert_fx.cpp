@@ -644,9 +644,46 @@ static void setup(int) {
   displayedCpuLoad = -1;
   if (!master && *pSongTrack >= chipnomadState->project.tracksCount) *pSongTrack = 0;
 }
+static void meterBar(char* bar, int width, float db) {
+  const float value = std::isfinite(db) ? std::max(0.0f, std::min(24.0f, db)) : 0.0f;
+  const int filled = (int)ceilf(value * width / 24.0f);
+  for (int i = 0; i < width; ++i) bar[i] = i < filled ? '#' : '.';
+  bar[width] = 0;
+}
+
+static void drawInsertMeter(int slot) {
+  const int row = slot ? 15 : 8;
+  gfxClearRect(0, row, 34, 1);
+  const auto& c = config(slot * 5);
+  if (c.bypass || (c.module != insertCompressor && c.module != insertFinisher &&
+                   c.module != insertOTT)) return;
+  const InsertMeter* meter = monitorDisplayInsertMeter(master ? PROJECT_MAX_TRACKS : *pSongTrack, slot);
+  const InsertMeter empty{};
+  if (!meter || meter->module != c.module) meter = &empty;
+  gfxSetFgColor(appSettings.colorScheme.textInfo);
+  if (c.module == insertOTT) {
+    char bars[3][6];
+    for (int band = 0; band < 3; ++band) meterBar(bars[band], 5, fabsf(meter->bandsDb[band]));
+    gfxPrintf(0, row, "L%c[%s] M%c[%s] H%c[%s]",
+      meter->bandsDb[0] < -0.01f ? '+' : '-', bars[0],
+      meter->bandsDb[1] < -0.01f ? '+' : '-', bars[1],
+      meter->bandsDb[2] < -0.01f ? '+' : '-', bars[2]);
+  } else {
+    char reduction[9], clip[9];
+    meterBar(reduction, 8, meter->reductionDb);
+    meterBar(clip, 8, meter->clipDb);
+    if (c.module == insertFinisher)
+      gfxPrintf(0, row, "GR[%s] CL[%s]", reduction, clip);
+    else
+      gfxPrintf(0, row, "GR[%s]", reduction);
+  }
+}
+
 static void draw() {
   if (master) monitorDisplayDrawMasterHorizontalMeter(0, 1, 20);
   else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 0, 1, 20);
+  drawInsertMeter(0);
+  drawInsertMeter(1);
   // Releasing all buttons clears untimed app messages. Restore the selected
   // field's context here, leaving nonempty notices alone until they expire.
   if (!screenGetActiveMessage()[0]) hint(data.cursorCol, data.cursorRow);

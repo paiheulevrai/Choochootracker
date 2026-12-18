@@ -5,6 +5,7 @@
 #include "corelib_gfx.h"
 #include "meter_display.h"
 #include "monitor_display.h"
+#include "double_opt_tap.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -15,6 +16,9 @@ static void fullRedraw(void);
 static void refreshEffectRows(void);
 static int displayedCpuLoad = -1;
 static int mixerPage = 0; // 0 mixer, 1 reverb, 2 delay
+static bool verticalMixer = false;
+static DoubleOptTap mixerOptTap;
+void screenMixerCancelDoubleOpt(void) { mixerOptTap.cancel(); }
 static Bitmap* stereoImage;
 static Bitmap* spectrum;
 static std::chrono::steady_clock::time_point spectrumRefresh;
@@ -102,7 +106,12 @@ static bool beadsReverb() { return chipnomadState->project.reverbAlgorithm == 1;
 static bool tapeEcho() { return chipnomadState->project.delayAlgorithm == 1; }
 static bool echoverb() { return chipnomadState->project.delayAlgorithm == 2; }
 static int effectRows() { return mixerPage == 0 ? 0 : mixerPage == 1 ? (beadsReverb() ? 5 : 6) : (echoverb() ? 9 : tapeEcho() ? 9 : 6); }
-static int columnCount(int row) { return mixerPage == 0 ? (row == PROJECT_MAX_TRACKS ? 3 : 7) : 1; }
+static int columnCount(int row) {
+  if (mixerPage != 0) return 1;
+  if (verticalMixer) return row == 7 ? 3 : PROJECT_MAX_TRACKS;
+  return row == PROJECT_MAX_TRACKS ? 3 : 7;
+}
+static int mixerRows() { return verticalMixer ? 8 : PROJECT_MAX_TRACKS + 1; }
 static void drawRowHeader(int row, CellState state) {}
 static void drawColHeader(int col, CellState state) {}
 
@@ -121,10 +130,19 @@ static void drawStatic(void) {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
   if (mixerPage == 0) {
     gfxPrint(0, 0, "MIXER");
-    gfxPrint(0, 2, "TRK"); gfxPrint(4, 2, "LVL"); gfxPrint(9, 2, "REV"); gfxPrint(14, 2, "DLY");
-    gfxPrint(19, 2, "TLT"); gfxPrint(24, 2, "PAN"); gfxPrint(29, 2, "M"); gfxPrint(32, 2, "S");
-    gfxPrint(0, 12, "MASTER");
-    gfxPrint(20, 12, "LEVEL");
+    if (verticalMixer) {
+      gfxPrint(0, 3, "TLT"); gfxPrint(0, 4, "PAN"); gfxPrint(0, 5, "REV");
+      gfxPrint(0, 6, "DLY"); gfxPrint(0, 7, "M"); gfxPrint(0, 8, "S");
+      gfxPrint(0, 15, "LVL");
+      gfxPrint(0, 17, "MASTER"); gfxPrint(20, 17, "LEVEL");
+      for (int track = 0; track < PROJECT_MAX_TRACKS; ++track)
+        gfxPrintf(4 + track * 4, 2, "T%d", track + 1);
+    } else {
+      gfxPrint(0, 2, "TRK"); gfxPrint(4, 2, "LVL"); gfxPrint(9, 2, "REV"); gfxPrint(14, 2, "DLY");
+      gfxPrint(19, 2, "TLT"); gfxPrint(24, 2, "PAN"); gfxPrint(29, 2, "M"); gfxPrint(32, 2, "S");
+      gfxPrint(0, 12, "MASTER");
+      gfxPrint(20, 12, "LEVEL");
+    }
   } else if (mixerPage == 1) {
     gfxPrint(0, 0, beadsReverb() ? "BEADS REVERB" : "CLOUDS REVERB");
     gfxSetFgColor(appSettings.colorScheme.textLabel);
@@ -159,6 +177,16 @@ static void drawCursor(int col, int row) {
     }
   }
   if (mixerPage == 0) {
+    if (verticalMixer) {
+      if (row == 7) {
+        static const int x[] = {10, 14, 26};
+        static const int width[] = {2, 2, 4};
+        if (col >= 0 && col < 3) gfxCursor(x[col], 17, width[col]);
+      } else if (col >= 0 && col < PROJECT_MAX_TRACKS && row >= 0 && row < 7) {
+        gfxCursor(4 + col * 4, row == 6 ? 15 : 3 + row, row == 4 || row == 5 ? 1 : 2);
+      }
+      return;
+    }
     static const int x[] = {4, 9, 14, 19, 24, 29, 32};
     static const int width[] = {2, 2, 2, 2, 2, 1, 1};
     if (row == PROJECT_MAX_TRACKS) {
@@ -197,6 +225,31 @@ static void drawCursor(int col, int row) {
 static void drawField(int col, int row, CellState state) {
   gfxSetFgColor(state == CellState::focus ? appSettings.colorScheme.cursor : appSettings.colorScheme.textDefault);
   if (mixerPage == 0) {
+    if (verticalMixer) {
+      if (row == 7) {
+        if (col == 0) gfxPrint(10, 17, "EQ");
+        else if (col == 1) gfxPrint(14, 17, "FX");
+        else if (col == 2) gfxPrintf(26, 17, "%03d%%", (int)(appSettings.mixVolume * 100.0f + .5f));
+        return;
+      }
+      if (col < 0 || col >= PROJECT_MAX_TRACKS || row < 0 || row >= 7) return;
+      Project* p = &chipnomadState->project;
+      const int x = 4 + col * 4;
+      const int y = row == 6 ? 15 : 3 + row;
+      if (row == 0) gfxPrint(x, y, byteToHex(p->trackTilt[col]));
+      else if (row == 1) gfxPrint(x, y, byteToHex(p->trackPan[col]));
+      else if (row == 2) gfxPrint(x, y, byteToHex(controlFromRange(p->trackReverbSend[col], 100)));
+      else if (row == 3) gfxPrint(x, y, byteToHex(controlFromRange(p->trackDelaySend[col], 100)));
+      else if (row == 4) gfxPrint(x, y, audioManager.trackStates[col] == TRACK_MUTED ? "*" : "-");
+      else if (row == 5) gfxPrint(x, y, audioManager.trackStates[col] == TRACK_SOLO ? "*" : "-");
+      else {
+        gfxPrint(x, y, byteToHex(controlFromRange(p->trackVolume[col], 100)));
+        const int level = (p->trackVolume[col] * 6 + 99) / 100;
+        gfxSetFgColor(appSettings.colorScheme.textInfo);
+        for (int i = 0; i < 6; ++i) gfxPrint(x, 14 - i, i < level ? "##" : "||");
+      }
+      return;
+    }
     if (row == PROJECT_MAX_TRACKS) {
       if (col == 0) gfxPrint(10, 12, "EQ");
       else if (col == 1) gfxPrint(14, 12, "FX");
@@ -254,6 +307,16 @@ static void drawField(int col, int row, CellState state) {
 static int onEdit(int col, int row, CellEditAction action) {
   Project* p = &chipnomadState->project;
   int handled = 0;
+  if (mixerPage == 0 && verticalMixer) {
+    if (row == 7) row = PROJECT_MAX_TRACKS;
+    else {
+      static const int parameter[] = {3, 4, 1, 2, 5, 6, 0};
+      if (row < 0 || row >= 7 || col < 0 || col >= PROJECT_MAX_TRACKS) return 0;
+      const int track = col;
+      col = parameter[row];
+      row = track;
+    }
+  }
   if (mixerPage == 0) {
     if (row == PROJECT_MAX_TRACKS) {
       if (col == 0) {
@@ -335,19 +398,36 @@ static ScreenData screen = {
   .isCellValid = NULL, .getLoopRange = NULL,
 };
 
-static void setup(int input) { displayedCpuLoad = -1; mixerPage = 0; screen.rows = PROJECT_MAX_TRACKS + 1; }
+static void setup(int input) {
+  mixerOptTap.cancel();
+  displayedCpuLoad = -1;
+  mixerPage = 0;
+  screen.rows = mixerRows();
+  screen.cursorRow = std::min(screen.cursorRow, screen.rows - 1);
+  screen.cursorCol = std::min(screen.cursorCol, columnCount(screen.cursorRow) - 1);
+}
 static void fullRedraw(void) { screenFullRedraw(&screen); }
 static void refreshEffectRows(void) { screen.rows = effectRows(); }
 static void draw(void) {
   if (mixerPage == 0) {
-    for (int track = 0; track < chipnomadState->project.tracksCount; ++track)
-      monitorDisplayDrawMeter(track, 2, 3 + track);
-    monitorDisplayDrawMasterMeter(7, 12);
-    drawAnalyzers();
-    gfxClearRect(34, 12, 5, 1);
+    if (verticalMixer) {
+      for (int track = 0; track < PROJECT_MAX_TRACKS; ++track) {
+        gfxSetFgColor(chipnomadState->trackClipping[track] ? appSettings.colorScheme.warning :
+                      appSettings.colorScheme.textDefault);
+        gfxPrint(6 + track * 4, 2, chipnomadState->trackClipping[track] ? "!" : " ");
+      }
+      monitorDisplayDrawMasterMeter(7, 17);
+      gfxClearRect(0, 18, 5, 1);
+    } else {
+      for (int track = 0; track < chipnomadState->project.tracksCount; ++track)
+        monitorDisplayDrawMeter(track, 2, 3 + track);
+      monitorDisplayDrawMasterMeter(7, 12);
+      drawAnalyzers();
+      gfxClearRect(34, 12, 5, 1);
+    }
     if (chipnomadState->audioOverload) {
       gfxSetFgColor(appSettings.colorScheme.warning);
-      gfxPrint(34, 12, "CLIP!");
+      gfxPrint(verticalMixer ? 0 : 34, verticalMixer ? 18 : 12, "CLIP!");
     }
   }
   int cpuLoad = audioManager.getCpuLoadPercent();
@@ -359,14 +439,38 @@ static void draw(void) {
 }
 
 static void setPage(int page) {
+  mixerOptTap.cancel();
   mixerPage = page;
-  screen.rows = page == 0 ? PROJECT_MAX_TRACKS + 1 : effectRows();
+  screen.rows = page == 0 ? mixerRows() : effectRows();
   screen.cursorRow = 0;
   screen.cursorCol = 0;
   fullRedraw();
 }
 
 static int onInput(int isKeyDown, int keys, int tapCount) {
+  if (mixerPage == 0 && mixerOptTap.input(isKeyDown, keys, tapCount)) {
+    if (verticalMixer) {
+      if (screen.cursorRow == 7) screen.cursorRow = PROJECT_MAX_TRACKS;
+      else {
+        static const int parameter[] = {3, 4, 1, 2, 5, 6, 0};
+        const int track = screen.cursorCol;
+        screen.cursorCol = parameter[screen.cursorRow];
+        screen.cursorRow = track;
+      }
+    } else if (screen.cursorRow == PROJECT_MAX_TRACKS) {
+      screen.cursorRow = 7;
+    } else {
+      static const int verticalRow[] = {6, 2, 3, 0, 1, 4, 5};
+      const int track = screen.cursorRow;
+      screen.cursorRow = verticalRow[screen.cursorCol];
+      screen.cursorCol = track;
+    }
+    verticalMixer = !verticalMixer;
+    screen.rows = mixerRows();
+    screen.topRow = 0;
+    fullRedraw();
+    return 1;
+  }
   if (isKeyDown && keys == (keyLeft | keyShift) && mixerPage != 0) {
     setPage(0);
     return 1;

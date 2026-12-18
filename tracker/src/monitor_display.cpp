@@ -31,6 +31,13 @@ bool monitorDisplayActive(void) { return active; }
 void monitorDisplayUpdate(void) {
   if (!active || !chipnomadState || !chipnomadState->audioMonitor) return;
   const bool fresh = chipnomadState->audioMonitor->receive(snapshot);
+  if (!fresh) {
+    for (auto& chain : snapshot.inserts) for (auto& meter : chain) {
+      meter.reductionDb *= 0.88f;
+      meter.clipDb *= 0.88f;
+      for (float& band : meter.bandsDb) band *= 0.88f;
+    }
+  }
   for (int t = 0; t < PROJECT_MAX_TRACKS; ++t)
     for (int c = 0; c < 2; ++c)
       meterPeaks[t][c] = std::max(meterPeaks[t][c] * 0.88f, fresh ? snapshot.peaks[t][c] : 0.0f);
@@ -49,4 +56,8 @@ float monitorDisplayTrackPeak(int track, int channel) {
 }
 float monitorDisplayMasterPeak(int channel) {
   return channel >= 0 && channel < 2 ? masterPeaks[channel] : 0;
+}
+const InsertMeter* monitorDisplayInsertMeter(int track, int slot) {
+  return track >= 0 && track <= PROJECT_MAX_TRACKS && slot >= 0 && slot < 2 ?
+    &snapshot.inserts[track][slot] : nullptr;
 }
