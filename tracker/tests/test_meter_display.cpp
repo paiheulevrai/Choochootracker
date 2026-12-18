@@ -45,9 +45,25 @@ TEST_CASE("Horizontal and vertical ticks align with the same nonlinear peak scal
       if (hpixels[(db % 6 == 0 ? 8 : 15) * 193 + x]) horizontalFound = true;
       if (vpixels[(192 - x) * 16 + (db % 6 == 0 ? 12 : 15)]) verticalFound = true;
     }
-    CHECK(horizontalFound);
-    if (db % 6 == 0 || db >= -24) CHECK(verticalFound);
+    if (db % 6 == 0 || db >= -24) {
+      CHECK(horizontalFound);
+      CHECK(verticalFound);
+    }
   }
+}
+
+TEST_CASE("Horizontal ticks prioritize longer marks with clear spacing") {
+  Bitmap bitmap = {};
+  bitmap.widthPixels = 193;
+  bitmap.heightPixels = 16;
+  std::vector<uint8_t> pixels(193 * 16, 0);
+  bitmap.data = pixels.data();
+  monitorMeterDrawScale(&bitmap);
+  CHECK(pixels[6 * 193 + 108] == 255); // -12 dB: long mark
+  CHECK(pixels[5 * 193 + 108] == 0);
+  CHECK(pixels[11 * 193 + 184] == 255); // -1 dB: short mark
+  CHECK(pixels[10 * 193 + 184] == 0);
+  CHECK(pixels[15 * 193 + 183] == 0); // space between marks
 }
 
 TEST_CASE("Vertical ticks are legible and do not cover the stereo bars") {

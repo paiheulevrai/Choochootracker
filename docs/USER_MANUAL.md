@@ -2232,10 +2232,11 @@ master FX and EQ screens show a horizontal peak meter: track meters follow
 the selected track after its processing, while master meters follow the final
 output. The red end of the meter indicates a level near full scale.
 Horizontal meters, including audio input meters, have a fixed -48 to 0 dBFS
-scale: a small tick every 1 dB and a longer tick every 6 dB. Horizontal and
-vertical meters use the same nonlinear dB scale, giving the -10 to 0 dBFS
-range more space. The scale remains visible at silence, and the fill is drawn
-at pixel resolution. At very small sizes, adjacent graduations can share a pixel.
+scale: a longer tick every 6 dB and smaller 1 dB ticks where space permits.
+Horizontal and vertical meters use the same nonlinear dB scale, giving the
+-10 to 0 dBFS range more space. The scale remains visible at silence, and the
+fill is drawn at pixel resolution. At very small sizes, adjacent graduations
+can share a pixel.
 
 Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to the reverb or delay:
 

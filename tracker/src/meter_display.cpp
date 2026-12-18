@@ -27,6 +27,17 @@ static float meterPosition(float db) {
   return normalized * normalized;
 }
 
+static int meterTickPosition(int db, int size) {
+  return (int)roundf(meterPosition((float)db) * (size - 1));
+}
+
+static bool meterMinorTickFits(int position, int size, int lastMinor) {
+  if (lastMinor >= 0 && std::abs(position - lastMinor) < 2) return false;
+  for (int db = 0; db >= -48; db -= 6)
+    if (std::abs(position - meterTickPosition(db, size)) < 2) return false;
+  return true;
+}
+
 int monitorMeterHeight(float peak, int height) {
   if (!std::isfinite(peak) || peak <= 0 || height <= 0) return 0;
   return (int)ceilf(meterPosition(20.0f * log10f(peak)) * height);
@@ -75,21 +86,17 @@ void monitorMeterDrawVerticalScale(Bitmap* bitmap) {
   if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
   const int w = bitmap->widthPixels, h = bitmap->heightPixels;
   const int scaleWidth = verticalScaleWidth(w);
-  int lastMinorY = -2;
+  int lastMinor = -1;
   for (int pass = 0; pass < 2; ++pass) {
     for (int db = 0; db >= -48; --db) {
       const bool major = db % 6 == 0;
       if (major != (pass == 0)) continue;
-      const int y = h - 1 - (int)roundf(meterPosition((float)db) * (h - 1));
+      const int position = meterTickPosition(db, h);
       if (!major) {
-        bool crowded = y - lastMinorY < 2;
-        for (int majorDb = 0; !crowded && majorDb >= -48; majorDb -= 6) {
-          const int majorY = h - 1 - (int)roundf(meterPosition((float)majorDb) * (h - 1));
-          crowded = std::abs(y - majorY) < 2;
-        }
-        if (crowded) continue;
-        lastMinorY = y;
+        if (!meterMinorTickFits(position, h, lastMinor)) continue;
+        lastMinor = position;
       }
+      const int y = h - 1 - position;
       const int length = major ? scaleWidth : std::min(scaleWidth, std::max(2, scaleWidth / 2));
       for (int x = w - length; x < w; ++x) bitmap->data[y * w + x] = 255;
     }
@@ -160,11 +167,20 @@ bool monitorDisplayInputLevels(AudioInputLevels* out, int* fresh) {
 void monitorMeterDrawScale(Bitmap* bitmap) {
   if (!bitmap || !bitmap->data || bitmap->widthPixels <= 0 || bitmap->heightPixels <= 0) return;
   const int w = bitmap->widthPixels, h = bitmap->heightPixels;
-  for (int db = -48; db <= 0; ++db) {
-    int x = (int)roundf(meterPosition((float)db) * (w - 1));
-    int height = std::max(1, h / (db % 6 == 0 ? 2 : 4));
-    for (int y = h - height; y < h; ++y)
-      bitmap->data[y * w + x] = 255;
+  int lastMinor = -1;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int db = 0; db >= -48; --db) {
+      const bool major = db % 6 == 0;
+      if (major != (pass == 0)) continue;
+      const int x = meterTickPosition(db, w);
+      if (!major) {
+        if (!meterMinorTickFits(x, w, lastMinor)) continue;
+        lastMinor = x;
+      }
+      const int height = std::max(1, major ? h * 2 / 3 : h / 3);
+      for (int y = h - height; y < h; ++y)
+        bitmap->data[y * w + x] = 255;
+    }
   }
 }
 
