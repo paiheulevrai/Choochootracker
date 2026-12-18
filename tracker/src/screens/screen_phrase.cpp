@@ -2202,6 +2202,7 @@ void phraseScreenOpenNote(int row) {
   }
   *pChainRow = row / 16;
   zoomNoteRow = row % 16;
+  compactScreenSetZoomedOut(false);
   screenSetup(&screenPhrase, -2);
 }
 

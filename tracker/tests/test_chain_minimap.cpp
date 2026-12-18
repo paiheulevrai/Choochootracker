@@ -180,5 +180,24 @@ TEST_CASE_FIXTURE(SettingsFileFixture, "preference persists both states and defa
     REQUIRE(settingsLoad() == 0);
     CHECK(appSettings.chainMinimap == 0);
   }
+
+}
+
+TEST_CASE_FIXTURE(SettingsFileFixture, "mixer view persists and invalid or missing settings default to horizontal") {
+  for (int enabled : {0, 1}) {
+    appSettings.verticalMixer = enabled;
+    REQUIRE(settingsSave() == 0);
+    appSettings.verticalMixer = !enabled;
+    REQUIRE(settingsLoad() == 0);
+    CHECK(appSettings.verticalMixer == enabled);
+  }
+  std::ofstream(path) << "screenWidth: 640\n";
+  REQUIRE(settingsLoad() == 0);
+  CHECK(appSettings.verticalMixer == 0);
+  for (const char* value : {"-1", "2", "garbage"}) {
+    std::ofstream(path) << "verticalMixer: " << value << "\n";
+    REQUIRE(settingsLoad() == 0);
+    CHECK(appSettings.verticalMixer == 0);
+  }
 }
 }

@@ -16,7 +16,6 @@ static void fullRedraw(void);
 static void refreshEffectRows(void);
 static int displayedCpuLoad = -1;
 static int mixerPage = 0; // 0 mixer, 1 reverb, 2 delay
-static bool verticalMixer = false;
 static DoubleOptTap mixerOptTap;
 void screenMixerCancelDoubleOpt(void) { mixerOptTap.cancel(); }
 static Bitmap* stereoImage;
@@ -108,10 +107,10 @@ static bool echoverb() { return chipnomadState->project.delayAlgorithm == 2; }
 static int effectRows() { return mixerPage == 0 ? 0 : mixerPage == 1 ? (beadsReverb() ? 5 : 6) : (echoverb() ? 9 : tapeEcho() ? 9 : 6); }
 static int columnCount(int row) {
   if (mixerPage != 0) return 1;
-  if (verticalMixer) return row == 7 ? 3 : PROJECT_MAX_TRACKS;
+  if (appSettings.verticalMixer) return row == 7 ? 3 : PROJECT_MAX_TRACKS;
   return row == PROJECT_MAX_TRACKS ? 3 : 7;
 }
-static int mixerRows() { return verticalMixer ? 8 : PROJECT_MAX_TRACKS + 1; }
+static int mixerRows() { return appSettings.verticalMixer ? 8 : PROJECT_MAX_TRACKS + 1; }
 static void drawRowHeader(int row, CellState state) {}
 static void drawColHeader(int col, CellState state) {}
 
@@ -130,7 +129,7 @@ static void drawStatic(void) {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
   if (mixerPage == 0) {
     gfxPrint(0, 0, "MIXER");
-    if (verticalMixer) {
+    if (appSettings.verticalMixer) {
       gfxPrint(0, 3, "TLT"); gfxPrint(0, 4, "PAN"); gfxPrint(0, 5, "REV");
       gfxPrint(0, 6, "DLY"); gfxPrint(0, 7, "M"); gfxPrint(0, 8, "S");
       gfxPrint(0, 15, "LVL");
@@ -177,7 +176,7 @@ static void drawCursor(int col, int row) {
     }
   }
   if (mixerPage == 0) {
-    if (verticalMixer) {
+    if (appSettings.verticalMixer) {
       if (row == 7) {
         static const int x[] = {10, 14, 26};
         static const int width[] = {2, 2, 4};
@@ -225,7 +224,7 @@ static void drawCursor(int col, int row) {
 static void drawField(int col, int row, CellState state) {
   gfxSetFgColor(state == CellState::focus ? appSettings.colorScheme.cursor : appSettings.colorScheme.textDefault);
   if (mixerPage == 0) {
-    if (verticalMixer) {
+    if (appSettings.verticalMixer) {
       if (row == 7) {
         if (col == 0) gfxPrint(10, 17, "EQ");
         else if (col == 1) gfxPrint(14, 17, "FX");
@@ -302,7 +301,7 @@ static void drawField(int col, int row, CellState state) {
 static int onEdit(int col, int row, CellEditAction action) {
   Project* p = &chipnomadState->project;
   int handled = 0;
-  if (mixerPage == 0 && verticalMixer) {
+  if (mixerPage == 0 && appSettings.verticalMixer) {
     if (row == 7) row = PROJECT_MAX_TRACKS;
     else {
       static const int parameter[] = {3, 4, 1, 2, 5, 6, 0};
@@ -405,7 +404,7 @@ static void fullRedraw(void) { screenFullRedraw(&screen); }
 static void refreshEffectRows(void) { screen.rows = effectRows(); }
 static void draw(void) {
   if (mixerPage == 0) {
-    if (verticalMixer) {
+    if (appSettings.verticalMixer) {
       for (int track = 0; track < PROJECT_MAX_TRACKS; ++track) {
         monitorDisplayDrawTrackVerticalMeter(track, 4 + track * 4, 9, 6);
         gfxSetFgColor(chipnomadState->trackClipping[track] ? appSettings.colorScheme.warning :
@@ -423,7 +422,7 @@ static void draw(void) {
     }
     if (chipnomadState->audioOverload) {
       gfxSetFgColor(appSettings.colorScheme.warning);
-      gfxPrint(verticalMixer ? 0 : 34, verticalMixer ? 18 : 12, "CLIP!");
+      gfxPrint(appSettings.verticalMixer ? 0 : 34, appSettings.verticalMixer ? 18 : 12, "CLIP!");
     }
   }
   int cpuLoad = audioManager.getCpuLoadPercent();
@@ -445,7 +444,7 @@ static void setPage(int page) {
 
 static int onInput(int isKeyDown, int keys, int tapCount) {
   if (mixerPage == 0 && mixerOptTap.input(isKeyDown, keys, tapCount)) {
-    if (verticalMixer) {
+    if (appSettings.verticalMixer) {
       if (screen.cursorRow == 7) screen.cursorRow = PROJECT_MAX_TRACKS;
       else {
         static const int parameter[] = {3, 4, 1, 2, 5, 6, 0};
@@ -461,7 +460,7 @@ static int onInput(int isKeyDown, int keys, int tapCount) {
       screen.cursorRow = verticalRow[screen.cursorCol];
       screen.cursorCol = track;
     }
-    verticalMixer = !verticalMixer;
+    appSettings.verticalMixer = !appSettings.verticalMixer;
     screen.rows = mixerRows();
     screen.topRow = 0;
     fullRedraw();

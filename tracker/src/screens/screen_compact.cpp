@@ -12,6 +12,7 @@ static ScreenData grid;
 static DoubleOptTap compactTap;
 static int contextSongRow = -1;
 static int requestedRow;
+static bool zoomedOut;
 static int clipboardWidth;
 static int clipboardHeight;
 static std::vector<uint8_t> clipboard;
@@ -171,14 +172,25 @@ static void setup(int) {
   if (contextSongRow != *pSongRow) grid.topRow = 0;
   contextSongRow = *pSongRow;
   grid.cursorCol = *pSongTrack;
-  grid.cursorRow = requestedRow;
   grid.selectMode = 0;
   grid.rows = rowCount();
+  grid.cursorRow = std::clamp(requestedRow, 0, grid.rows - 1);
 }
 
 void compactScreenOpen(int row) {
+  zoomedOut = true;
   requestedRow = row;
   screenSetup(&screenCompact, -1);
+}
+
+bool compactScreenZoomedOut() { return zoomedOut; }
+
+void compactScreenSetZoomedOut(bool value) { zoomedOut = value; }
+
+void compactScreenResume() {
+  requestedRow = contextSongRow == *pSongRow && grid.cursorCol == *pSongTrack &&
+                 grid.cursorRow / 16 == *pChainRow ?
+                 grid.cursorRow : *pChainRow * 16;
 }
 
 static int onInput(int down, int keys, int taps) {

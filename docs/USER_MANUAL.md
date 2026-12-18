@@ -853,6 +853,8 @@ On the Phrase/Pattern screen's **note column**, double-tap **OPT** to see
 eight tracks side by side. Double-tap **OPT** again to zoom into the selected
 note in the full editor. The track, bar, step and compact scroll position are
 preserved. Double-tapping does not enter a note or start an audition.
+The last zoom mode is remembered during the session when returning from
+another screen.
 
 An **EDIT** tap applies its normal insert/copy action immediately. Moving,
 changing screens, resetting input or starting a different button combination
@@ -2217,7 +2219,8 @@ The FX selector filters this reference to common commands plus the group support
 The Mixer is the leftmost main screen. It displays CPU load and clipping warnings. A red `!` in the **CLIP** column marks the track whose dry signal pushed the mix beyond the safe range.
 
 Double-tap **OPT** on the Mixer page to switch between the original horizontal
-layout and vertical channel strips. In the vertical view, tracks are columns:
+layout and vertical channel strips. The chosen view is saved in global
+settings on normal exit. In the vertical view, tracks are columns:
 Tilt, PAN, reverb, delay, mute and solo sit above stereo peak meters. Each
 meter spans -48 to 0 dBFS, with longer marks every 6 dB and shorter 1 dB marks
 where space permits.

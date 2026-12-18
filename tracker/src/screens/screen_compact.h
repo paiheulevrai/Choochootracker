@@ -5,6 +5,9 @@
 #include <vector>
 
 void compactScreenOpen(int row);
+bool compactScreenZoomedOut(void);
+void compactScreenResume(void);
+void compactScreenSetZoomedOut(bool zoomedOut);
 void phraseScreenOpenNote(int row);
 void phraseScreenCancelNoteTap(void);
 int compactTrackLength(const Project* project, int songRow, int track);

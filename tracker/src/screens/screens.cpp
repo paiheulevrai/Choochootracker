@@ -134,6 +134,10 @@ void screenSetup(const AppScreen* screen, int input) {
     screen = &screenGroovebox;
     input = *pSongRow;
   }
+  if (screen == &screenPhrase && input != -2 && compactScreenZoomedOut()) {
+    compactScreenResume();
+    screen = &screenCompact;
+  }
   touchScreenData = NULL;
   pendingScreen = screen;
   pendingScreenInput = input;

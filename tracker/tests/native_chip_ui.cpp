@@ -412,6 +412,10 @@ int main(int argc,char** argv){
     };
     doubleOpt();
     require(currentScreen == &screenCompact, "double OPT opens compact notes");
+    appChord(keyShift, keyRight);
+    require(currentScreen == &screenInstrument, "compact opens instrument");
+    appChord(keyShift, keyLeft);
+    require(currentScreen == &screenCompact, "instrument returns to compact notes");
     require(!memcmp(original.get(), &p, sizeof(Project)) && !projectModified &&
       !editHistoryCanUndo(), "zoom does not edit, allocate or dirty the song");
     require(chipnomadGetPlaybackStatus(chipnomadState)->tracks[0].mode == PlaybackMode::stopped,
@@ -423,12 +427,21 @@ int main(int argc,char** argv){
       compactPhraseAt(&p, 0, 0, 63) == 3, "short track ends, long track spans 64 lines");
     for (int i = 0; i < 17; ++i) appChord(0, keyDown);
     appChord(0, keyRight);
+    appChord(keyShift, keyRight);
+    require(currentScreen == &screenInstrument, "compact opens instrument from another bar");
+    appChord(keyShift, keyLeft);
+    require(currentScreen == &screenCompact && *pSongTrack == 1 && *pChainRow == 1,
+      "compact return preserves track and bar");
     doubleOpt();
     require(currentScreen == &screenPhrase && *pSongTrack == 1 && *pChainRow == 1,
       "compact zoom resolves exact track and bar");
     int x, y, width;
     gfxGetCursor(&x, &y, &width);
     require(x == 3 && y == 4, "compact row 17 opens detailed step 1");
+    appChord(keyShift, keyRight);
+    require(currentScreen == &screenInstrument, "detailed phrase opens instrument");
+    appChord(keyShift, keyLeft);
+    require(currentScreen == &screenPhrase, "instrument returns to detailed phrase");
     doubleOpt();
     require(currentScreen == &screenCompact, "double OPT zooms out again");
     for (int i = 0; i < 15; ++i) appChord(0, keyDown);

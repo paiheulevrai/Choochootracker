@@ -13,6 +13,8 @@
 TEST_CASE("Mixer master row has separate EQ and FX actions beside its meter") {
   auto* previous = chipnomadState;
   const auto* previousScreen = currentScreen;
+  const int previousView = appSettings.verticalMixer;
+  appSettings.verticalMixer = 0;
   chipnomadState = chipnomadCreate();
   screensInitAll();
   testMasterMixer.setup(0);
@@ -40,14 +42,16 @@ TEST_CASE("Mixer master row has separate EQ and FX actions beside its meter") {
   chipnomadDestroy(chipnomadState);
   chipnomadState = previous;
   currentScreen = previousScreen;
+  appSettings.verticalMixer = previousView;
 }
 
 TEST_CASE("Vertical mixer preserves track controls, master actions and view mapping") {
   auto* previous = chipnomadState;
   const auto* previousScreen = currentScreen;
+  const int previousView = appSettings.verticalMixer;
   chipnomadState = chipnomadCreate();
   screensInitAll();
-  verticalMixer = false;
+  appSettings.verticalMixer = false;
   testMasterMixer.setup(0);
   testMasterMixer.fullRedraw();
   auto* data = mockScreenData;
@@ -61,10 +65,13 @@ TEST_CASE("Vertical mixer preserves track controls, master actions and view mapp
   data->cursorRow = 5;
   data->cursorCol = 4;
   doubleOpt();
-  CHECK(verticalMixer);
+  CHECK(appSettings.verticalMixer);
   CHECK(data->rows == 8);
   CHECK(data->cursorRow == 1);
   CHECK(data->cursorCol == 5);
+  testMasterMixer.setup(0);
+  CHECK(data->rows == 8);
+  CHECK(appSettings.verticalMixer);
   data->drawStatic();
   data->drawField(5, 6, CellState::normal);
   CHECK(std::string(&mockGfxCells[9][24], 2) == "  ");
@@ -106,7 +113,7 @@ TEST_CASE("Vertical mixer preserves track controls, master actions and view mapp
   data->cursorRow = 7;
   data->cursorCol = 1;
   doubleOpt();
-  CHECK_FALSE(verticalMixer);
+  CHECK_FALSE(appSettings.verticalMixer);
   CHECK(data->cursorRow == PROJECT_MAX_TRACKS);
   CHECK(data->cursorCol == 1);
   data->cursorRow = 5;
@@ -120,8 +127,9 @@ TEST_CASE("Vertical mixer preserves track controls, master actions and view mapp
   testMasterMixer.onInput(0, keyShift, 0);
   testMasterMixer.onInput(0, 0, 0);
   testMasterMixer.onInput(1, keyOpt, 2);
-  CHECK_FALSE(verticalMixer);
+  CHECK_FALSE(appSettings.verticalMixer);
   chipnomadDestroy(chipnomadState);
   chipnomadState = previous;
   currentScreen = previousScreen;
+  appSettings.verticalMixer = previousView;
 }
