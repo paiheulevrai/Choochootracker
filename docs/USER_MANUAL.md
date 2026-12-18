@@ -883,8 +883,7 @@ isolate-on-edit behavior. Undo/redo also applies to compact edits.
 This is a structural view, not a resampled musical timeline: differing
 speeds, grooves and jump effects can make aligned steps play at different
 times. Playback markers follow each track independently. Instruments, volume
-and FX remain active while hidden; zoom in to inspect them. The usual sidebar
-is hidden to give the eight note columns enough space.
+and FX remain active while hidden; zoom in to inspect them.
 
 ### Key jazz (desktop only)
 

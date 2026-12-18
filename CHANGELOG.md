@@ -5,17 +5,29 @@
 Changes since v1.0.27-beta.
 
 - Add a compact multitrack phrase view for seeing and editing notes across
-  tracks, with independent track lengths and a double-OPT zoom shortcut.
+  tracks, with independent track lengths, note-only clipboard, playback
+  markers, the usual sidebar and a double-OPT zoom shortcut.
+- Randomize selected FX values within command and instrument limits; in Classic
+  chains, double-tap a phrase to select the next free ID after it.
 - Add a vertical mixer with stereo track peak meters and retain the master
   controls. Remember the mixer layout in global settings.
 - Add dynamics gain-reduction displays for supported insert effects, and
   nonlinear dB peak-meter scales with clearer graduations near full scale.
+  Fatclipper shows clipping attenuation and OTT shows individual bands.
 - Remember the phrase zoom mode when navigating between screens.
+- Improve CLAP instrument parameter editing, including ADSR assignment, empty
+  slots and automatable modulation destinations; hide empty and `Blank`
+  insert parameters and allow scrolling to the CLAP instrument type.
+- Support mapping stick directions as controls, disabling other analog uses of
+  the mapped stick.
+- Include SDL3.dll in Windows packages when required, verify uploaded release
+  asset digests, and update the website's CLAP pages and beta status.
 - Align application, Android, F-Droid and NextUI Pak versions at 1.0.28-beta;
   increment Android version code to 28.
 
-Back up projects before upgrading. PS4, Haiku / RenkuOS and SNDStation
-remain experimental.
+Back up projects before upgrading. Projects with empty CLAP parameter slots
+may not open in older versions. PS4, Haiku / RenkuOS and SNDStation remain
+experimental.
 
 ## v1.0.27-beta (draft)
 
