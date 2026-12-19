@@ -197,6 +197,245 @@ static const DualButton dualButtons[] = {
 static const int dualButtonCount =
     (int)(sizeof(dualButtons) / sizeof(dualButtons[0]));
 
+// ==== Dual-screen lower panel: switchable modes (NAV / LIVE / STATE / VIZ) ====
+// Far-right rail (relative cols 34..39) switches mode at any time:
+// side-by-side that is absolute cols 74..79, stacked it is 34..39.
+enum DualMode { DUAL_NAV = 0, DUAL_LIVE, DUAL_STATE, DUAL_VIZ };
+static int dualMode = DUAL_NAV;
+static const char *dualModeTabs[] = {"NAV", "LIVE", "STAT", "VIZ"};
+
+#ifndef EMPTY_VALUE_16
+#define EMPTY_VALUE_16 0xFFFF
+#endif
+
+static Project *dualProject(void) {
+  return chipnomadState ? &chipnomadState->project : NULL;
+}
+static const PlaybackStatus *dualStatus(void) {
+  return chipnomadState ? chipnomadGetPlaybackStatus(chipnomadState) : NULL;
+}
+static int dualIsPlaying(void) {
+  const PlaybackStatus *s = dualStatus();
+  return s && (s->isPlaying || s->transportPlaying);
+}
+static int dualClampMin(int v, int mn) { return v < mn ? mn : v; }
+
+struct DualPos { int track, song, chain, phrase, playing; };
+static DualPos dualPos(void) {
+  DualPos pos;
+  pos.track = 0; pos.song = 0; pos.chain = 0; pos.phrase = -1;
+  pos.playing = dualIsPlaying();
+  Project *p = dualProject();
+  int ntrk = p ? p->tracksCount : 0;
+  if (ntrk > PROJECT_MAX_TRACKS) ntrk = PROJECT_MAX_TRACKS;
+  if (pSongTrack) pos.track = *pSongTrack;
+  if (ntrk > 0) {
+    if (pos.track < 0) pos.track = 0;
+    if (pos.track >= ntrk) pos.track = ntrk - 1;
+  }
+  pos.song  = pSongRow  ? dualClampMin(*pSongRow, 0)  : 0;
+  pos.chain = pChainRow ? dualClampMin(*pChainRow, 0) : 0;
+  const PlaybackStatus *s = dualStatus();
+  if (pos.playing && s) {
+    for (int t = 0; t < ntrk; t++) {
+      if (s->tracks[t].mode != PlaybackMode::none &&
+          s->tracks[t].mode != PlaybackMode::stopped) {
+        pos.track  = t;
+        pos.song   = dualClampMin(s->tracks[t].songRow, 0);
+        pos.chain  = dualClampMin(s->tracks[t].chainRow, 0);
+        pos.phrase = s->tracks[t].phraseRow;
+        if (pos.phrase > 15) pos.phrase = 15;
+        break;
+      }
+    }
+  }
+  return pos;
+}
+
+// Bars (phrases) on one track up to row `upto` (exclusive; <0 = whole song).
+// Classic: song cell -> chain -> non-empty phrase rows. Simplified: pattern
+// length in bars. Groove timing is not accounted for (duration is an estimate).
+static int dualTrackBars(const Project *p, int track, int upto) {
+  if (!p || track < 0 || track >= PROJECT_MAX_TRACKS) return 0;
+  int limit = upto < 0 ? PROJECT_MAX_LENGTH : upto;
+  if (limit > PROJECT_MAX_LENGTH) limit = PROJECT_MAX_LENGTH;
+  if (limit < 0) limit = 0;
+  int bars = 0;
+  for (int r = 0; r < limit; r++) {
+    uint16_t cell = p->song[r][track];
+    if (cell == EMPTY_VALUE_16) continue;
+    if (p->viewMode == ViewMode::simplified) {
+      if (cell < PROJECT_MAX_PATTERNS) bars += p->patterns[cell].length;
+    } else {
+      if (cell >= PROJECT_MAX_CHAINS) continue;
+      for (int i = 0; i < 16; i++) {
+        if (p->chains[cell].rows[i].phrase == EMPTY_VALUE_16) break;
+        bars++;
+      }
+    }
+  }
+  return bars;
+}
+static int dualLastSongRow(const Project *p) {
+  if (!p) return -1;
+  int ntrk = p->tracksCount < PROJECT_MAX_TRACKS ? p->tracksCount : PROJECT_MAX_TRACKS;
+  for (int r = PROJECT_MAX_LENGTH - 1; r >= 0; r--)
+    for (int t = 0; t < ntrk; t++)
+      if (p->song[r][t] != EMPTY_VALUE_16) return r;
+  return -1;
+}
+
+// ---- LIVE mode buttons ----
+enum DualLiveAction { DLA_PLAY_TOGGLE, DLA_PLAY_TOP, DLA_PLAY_CHAIN, DLA_PLAY_PHRASE, DLA_PAGE };
+struct DualLiveButton { const char *label; int x, y, w, h, action; const AppScreen *screen; int useInstrument; };
+static const DualLiveButton dualLiveButtons[] = {
+  {"PLAY",      1,  3, 15, 4, DLA_PLAY_TOGGLE, NULL,          0},
+  {"SONG TOP", 18,  3, 15, 4, DLA_PLAY_TOP,    NULL,          0},
+  {"CHAIN",     1,  8, 15, 4, DLA_PLAY_CHAIN,  NULL,          0},
+  {"PHRASE",   18,  8, 15, 4, DLA_PLAY_PHRASE, NULL,          0},
+  {"MIXER",     1, 13, 10, 3, DLA_PAGE, &screenMixer,     0},
+  {"SONG",     12, 13, 10, 3, DLA_PAGE, &screenSong,      0},
+  {"PHRASE PG",23, 13, 10, 3, DLA_PAGE, &screenPhrase,    0},
+  {"INSTR.",    1, 17, 10, 2, DLA_PAGE, &screenInstrument, 1},
+  {"TABLE",    12, 17, 10, 2, DLA_PAGE, &screenTable,     1},
+  {"PROJECT",  23, 17, 10, 2, DLA_PAGE, &screenProject,   0},
+};
+
+// ---- far-right mode rail: checked first in both draw and tap ----
+static void dualDrawRail(int ox, int oy, const ColorScheme cs) {
+  for (int i = 0; i < 4; i++) {
+    int active = (dualMode == i);
+    gfxSetBgColor(active ? cs.selection : cs.background);
+    gfxClearRect(ox + 34, oy + i * 5, 6, 5);
+    gfxSetFgColor(active ? cs.textDefault : cs.textInfo);
+    if (active) gfxPrintf(ox + 34, oy + i * 5 + 2, "[%s]", dualModeTabs[i]);
+    else        gfxPrintf(ox + 35, oy + i * 5 + 2, "%s", dualModeTabs[i]);
+  }
+}
+
+static void dualDrawNav(int ox, int oy, const ColorScheme cs) {
+  gfxSetFgColor(cs.textTitles);
+  gfxPrint(ox + 1, oy + 1, "TAP A PAGE:");
+  const char *now = "OTHER";
+  for (int i = 0; i < dualButtonCount; i++)
+    if (currentScreen == dualButtons[i].screen) now = dualButtons[i].label;
+  gfxSetFgColor(cs.textValue);
+  gfxPrintf(ox + 12, oy + 1, "%s", now);
+  // 3 columns x 5 rows so labels fit in cols 0..33 (rail owns 34..39)
+  for (int i = 0; i < dualButtonCount; i++) {
+    int bx = ox + (i % 3) * 11;
+    int by = oy + 3 + (i / 3) * 3;
+    int active = (currentScreen == dualButtons[i].screen);
+    gfxSetBgColor(active ? cs.selection : cs.background);
+    gfxClearRect(bx, by, 11, 3);
+    gfxSetFgColor(active ? cs.textDefault : cs.textInfo);
+    gfxPrint(bx + 1, by + 1, dualButtons[i].label);
+  }
+  gfxSetBgColor(cs.background);
+  gfxSetFgColor(cs.textInfo);
+  gfxPrint(ox + 1, oy + 18, "MIXER>SONG>CHAIN>PHRASE");
+  gfxPrint(ox + 1, oy + 19, "RAIL (RIGHT) SWITCHES VIEW");
+}
+
+static void dualDrawLive(int ox, int oy, const ColorScheme cs) {
+  gfxSetFgColor(cs.textTitles);
+  gfxPrint(ox + 1, oy + 1, "-- LIVE PERFORMANCE --");
+  int playing = dualIsPlaying();
+  for (size_t i = 0; i < sizeof(dualLiveButtons) / sizeof(dualLiveButtons[0]); i++) {
+    const DualLiveButton &b = dualLiveButtons[i];
+    const char *label = b.label;
+    if (b.action == DLA_PLAY_TOGGLE) label = playing ? "STOP" : "PLAY";
+    int active = (b.action == DLA_PLAY_TOGGLE && playing);
+    gfxSetBgColor(active ? cs.selection : cs.background);
+    gfxClearRect(ox + b.x, oy + b.y, b.w, b.h);
+    gfxSetFgColor(active ? cs.textDefault : cs.textInfo);
+    gfxPrint(ox + b.x + 1, oy + b.y + (b.h > 2 ? 1 : 0), label);
+  }
+  gfxSetBgColor(cs.background);
+  gfxSetFgColor(cs.textInfo);
+  gfxPrint(ox + 1, oy + 19, "CHAIN/PHRASE START AT CURSOR");
+}
+
+static void dualDrawState(int ox, int oy, const ColorScheme cs) {
+  gfxSetFgColor(cs.textTitles);
+  gfxPrint(ox + 1, oy + 1, "-- CURRENT STATE --");
+  Project *p = dualProject();
+  gfxSetFgColor(cs.textInfo);
+  if (!p) { gfxPrint(ox + 1, oy + 3, "NO PROJECT"); return; }
+  DualPos pos = dualPos();
+  int bpm = p->tickRate > 0 ? (int)(p->tickRate * 2.5f + 0.5f) : 0;
+  int rows = dualLastSongRow(p) + 1;
+  int bars = 0;
+  for (int t = 0; t < p->tracksCount && t < PROJECT_MAX_TRACKS; t++) {
+    int tb = dualTrackBars(p, t, -1);
+    if (tb > bars) bars = tb;
+  }
+  int elapsedBars = dualTrackBars(p, pos.track, pos.song);
+  int durSec = bpm > 0 ? (bars * 240 + bpm / 2) / bpm : 0;
+  int elaSec = bpm > 0 ? (elapsedBars * 240 + bpm / 2) / bpm : 0;
+  const char *now = "OTHER";
+  for (int i = 0; i < dualButtonCount; i++)
+    if (currentScreen == dualButtons[i].screen) now = dualButtons[i].label;
+  gfxSetFgColor(cs.textDefault);
+  gfxPrintf(ox + 1, oy + 3, "TITLE: %.25s", p->title[0] ? p->title : "(untitled)");
+  gfxPrintf(ox + 1, oy + 4, "AUTHOR: %.24s", p->author[0] ? p->author : "--");
+  gfxPrintf(ox + 1, oy + 5, "TEMPO:%4d BPM TRK:%d/%d", bpm, p->tracksCount, PROJECT_MAX_TRACKS);
+  gfxPrintf(ox + 1, oy + 6, "PAGE:%s VIEW:%s", now,
+            p->viewMode == ViewMode::simplified ? "SIMP" : "CLASSIC");
+  if (pos.phrase >= 0)
+    gfxPrintf(ox + 1, oy + 8, "POS %s S%02X C%02d P%02d", pos.playing ? "PLAY" : "STOP",
+              pos.song, pos.chain, pos.phrase);
+  else
+    gfxPrintf(ox + 1, oy + 8, "CURSOR S%02X C%02d TRK%d", pos.song, pos.chain, pos.track + 1);
+  gfxPrintf(ox + 1, oy + 10, "LEN:%d ROWS %d BARS", rows, bars);
+  gfxPrintf(ox + 1, oy + 11, "DUR:~%d:%02d  AT +%d:%02d",
+            durSec / 60, durSec % 60, elaSec / 60, elaSec % 60);
+  gfxPrintf(ox + 1, oy + 13, "%s", projectModified ? "*MODIFIED" : "SAVED");
+  gfxSetFgColor(cs.textInfo);
+  gfxPrint(ox + 1, oy + 18, "TAP RAIL (RIGHT) TO SWITCH");
+  gfxPrint(ox + 1, oy + 19, "VIZ SHOWS LIVE POSITION");
+}
+
+static void dualDrawViz(int ox, int oy, const ColorScheme cs) {
+  gfxSetFgColor(cs.textTitles);
+  gfxPrint(ox + 1, oy + 1, "-- VISUALIZER (STEPS) --");
+  Project *p = dualProject();
+  const PlaybackStatus *s = dualStatus();
+  DualPos pos = dualPos();
+  int ntrk = p ? p->tracksCount : 0;
+  if (ntrk > PROJECT_MAX_TRACKS) ntrk = PROJECT_MAX_TRACKS;
+  int show = ntrk < 6 ? ntrk : 6;
+  for (int t = 0; t < show; t++) {
+    int row = oy + 3 + t;
+    int active = s && s->tracks[t].mode != PlaybackMode::none &&
+                      s->tracks[t].mode != PlaybackMode::stopped;
+    int step = active ? s->tracks[t].phraseRow : -1;
+    if (step > 15) step = 15;
+    gfxSetFgColor(cs.textInfo);
+    gfxPrintf(ox + 1, row, "T%d", t + 1);
+    for (int c = 0; c < 16; c++) {
+      gfxSetFgColor(c == step ? cs.textValue : cs.textInfo);
+      gfxPrint(ox + 3 + c, row, c == step ? "#" : (step >= 0 && c < step ? "+" : "."));
+    }
+    gfxSetFgColor(cs.textDefault);
+    if (s)
+      gfxPrintf(ox + 20, row, "S%02X C%02d",
+                dualClampMin(s->tracks[t].songRow, 0),
+                dualClampMin(s->tracks[t].chainRow, 0));
+  }
+  gfxSetFgColor(cs.textInfo);
+  if (ntrk > show) gfxPrintf(ox + 1, oy + 3 + show, "+%d MORE TRACKS", ntrk - show);
+  int rows = dualLastSongRow(p) + 1;
+  int filled = rows > 0 ? pos.song * 20 / rows : 0;
+  if (filled > 20) filled = 20;
+  gfxPrint(ox + 1, oy + 18, "[");
+  for (int i = 0; i < 20; i++)
+    gfxPrint(ox + 2 + i, oy + 18, i < filled ? "#" : "-");
+  gfxPrint(ox + 22, oy + 18, "]");
+  gfxPrintf(ox + 24, oy + 18, "%d/%d", rows ? pos.song + 1 : 0, rows);
+  gfxPrint(ox + 1, oy + 19, "STEP VIEW: #=NOW +=PASSED");
+}
+
 static void dualScreenDrawLower(void) {
   if (!dualEnabled()) return;
   if (!currentScreen || currentScreen == &screenTitle ||
@@ -207,26 +446,15 @@ static void dualScreenDrawLower(void) {
   const ColorScheme cs = appSettings.colorScheme;
   gfxSetBgColor(cs.background);
   gfxClearRect(ox, oy, 40, 20);
-  gfxSetFgColor(cs.textTitles);
-  gfxPrint(ox + 1, oy + 1, "TAP A PAGE:");
-  const char *now = "OTHER";
-  for (int i = 0; i < dualButtonCount; i++)
-    if (currentScreen == dualButtons[i].screen) now = dualButtons[i].label;
-  gfxSetFgColor(cs.textValue);
-  gfxPrint(ox + 12, oy + 1, now);
-  for (int i = 0; i < dualButtonCount; i++) {
-    int bx = ox + (i % 5) * 8;
-    int by = oy + 3 + (i / 5) * 5;
-    int active = (currentScreen == dualButtons[i].screen);
-    gfxSetBgColor(active ? cs.selection : cs.background);
-    gfxClearRect(bx, by, 8, 4);
-    gfxSetFgColor(active ? cs.textDefault : cs.textInfo);
-    gfxPrint(bx + 1, by + 1, dualButtons[i].label);
+  switch (dualMode) {
+    case DUAL_LIVE:  dualDrawLive(ox, oy, cs);  break;
+    case DUAL_STATE: dualDrawState(ox, oy, cs); break;
+    case DUAL_VIZ:   dualDrawViz(ox, oy, cs);   break;
+    default:         dualDrawNav(ox, oy, cs);   break;
   }
+  dualDrawRail(ox, oy, cs);  // last: always visible
   gfxSetBgColor(cs.background);
   gfxSetFgColor(cs.textInfo);
-  gfxPrint(ox + 1, oy + 18, "MIXER>SONG>CHAIN>PHRASE>INSTR>TABLE");
-  gfxPrint(ox + 1, oy + 19, "CCT_DUAL_SCREEN=0 disables");
 }
 
 static int dualScreenTap(int col, int row) {
@@ -238,15 +466,47 @@ static int dualScreenTap(int col, int row) {
   dualOrigin(&ox, &oy);
   int rx = col - ox, ry = row - oy;
   if (rx < 0 || rx >= 40 || ry < 0 || ry >= 20) return 0;
-  for (int i = 0; i < dualButtonCount; i++) {
-    int bx = (i % 5) * 8, by = 3 + (i / 5) * 5;
-    if (rx >= bx && rx < bx + 8 && ry >= by && ry < by + 4) {
-      screenSetup(dualButtons[i].screen,
-                  dualButtons[i].useInstrument ? cInstrument : -1);
+
+  // 1) Mode rail first: 6-wide, 5-tall targets, works in every mode.
+  if (rx >= 34) {
+    dualMode = ry / 5;
+    if (dualMode > DUAL_VIZ) dualMode = DUAL_VIZ;
+    return 1;
+  }
+
+  // 2) Mode content.
+  if (dualMode == DUAL_NAV) {
+    for (int i = 0; i < dualButtonCount; i++) {
+      int bx = (i % 3) * 11, by = 3 + (i / 3) * 3;
+      if (rx >= bx && rx < bx + 11 && ry >= by && ry < by + 3) {
+        screenSetup(dualButtons[i].screen,
+                    dualButtons[i].useInstrument ? cInstrument : -1);
+        break;
+      }
+    }
+  } else if (dualMode == DUAL_LIVE && chipnomadState) {
+    int track = pSongTrack ? *pSongTrack : 0;
+    int song  = pSongRow   ? *pSongRow   : 0;
+    int chain = pChainRow  ? *pChainRow  : 0;
+    for (size_t i = 0; i < sizeof(dualLiveButtons) / sizeof(dualLiveButtons[0]); i++) {
+      const DualLiveButton &b = dualLiveButtons[i];
+      if (rx < b.x || rx >= b.x + b.w || ry < b.y || ry >= b.y + b.h) continue;
+      switch (b.action) {
+        case DLA_PLAY_TOGGLE:
+          if (dualIsPlaying()) chipnomadQueuePlaybackStop(chipnomadState);
+          else chipnomadQueuePlaybackStartSong(chipnomadState, song, 0, 1);
+          break;
+        case DLA_PLAY_TOP:    chipnomadQueuePlaybackStartSong(chipnomadState, 0, 0, 1); break;
+        case DLA_PLAY_CHAIN:  chipnomadQueuePlaybackStartChain(chipnomadState, track, song, chain, 1); break;
+        case DLA_PLAY_PHRASE: chipnomadQueuePlaybackStartPhrase(chipnomadState, track, song, chain, 1); break;
+        default:
+          screenSetup(b.screen, b.useInstrument ? cInstrument : -1);
+          break;
+      }
       break;
     }
   }
-  return 1; // swallow any other tap inside the lower panel
+  return 1; // STATE/VIZ and empty areas: swallow taps in the lower panel
 }
 
 void screenDraw() {
