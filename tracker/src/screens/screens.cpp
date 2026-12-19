@@ -1,4 +1,5 @@
 #include "selection_popup.h"
+#include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include "screens.h"
@@ -163,6 +164,91 @@ void screenApplyPending() {
   }
 }
 
+
+// ==== Dual-screen lower panel (RG DS / RG DS+): tappable page overview ====
+// Force: CCT_DUAL_SCREEN=1 / =0    Side-by-side: CCT_DUAL_LAYOUT=side
+static int dualSideBySide(void) {
+  const char *e = getenv("CCT_DUAL_LAYOUT");
+  if (e && strcmp(e, "side") == 0) return 1;
+  return appSettings.screenWidth >= appSettings.screenHeight * 2;
+}
+static int dualEnabled(void) {
+  const char *e = getenv("CCT_DUAL_SCREEN");
+  if (e && strcmp(e, "0") == 0) return 0;
+  if (e && strcmp(e, "1") == 0) return 1;
+  if (appSettings.screenWidth <= 0 || appSettings.screenHeight <= 0) return 0;
+  return appSettings.screenHeight >= appSettings.screenWidth * 3 / 2 ||
+         appSettings.screenWidth >= appSettings.screenHeight * 2;
+}
+static void dualOrigin(int *ox, int *oy) {
+  if (dualSideBySide()) { *ox = 40; *oy = 0; } else { *ox = 0; *oy = 20; }
+}
+struct DualButton { const char *label; const AppScreen *screen; int useInstrument; };
+static const DualButton dualButtons[] = {
+  {"MIXER", &screenMixer, 0}, {"SONG", &screenSong, 0},
+  {"CHAIN", &screenChain, 0}, {"PHRASE", &screenPhrase, 0},
+  {"INSTR.", &screenInstrument, 1}, {"TABLE", &screenTable, 1},
+  {"GROOVE", &screenGroove, 0}, {"MODUL.", &screenModulation, 0},
+  {"PROJECT", &screenProject, 0}, {"SETTING", &screenSettings, 0},
+  {"POOL", &screenInstrumentPool, 0}, {"SAMPLE", &screenSampleSettings, 1},
+  {"FM EDIT", &screenFMEdit, 1}, {"S.FONT", &screenSoundFontEdit, 1},
+  {"MONK", &screenMonkEdit, 1},
+};
+static const int dualButtonCount =
+    (int)(sizeof(dualButtons) / sizeof(dualButtons[0]));
+
+static void dualScreenDrawLower(void) {
+  if (!dualEnabled()) return;
+  if (!currentScreen || currentScreen == &screenTitle ||
+      currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC)
+    return;
+  int ox = 0, oy = 0;
+  dualOrigin(&ox, &oy);
+  const ColorScheme cs = appSettings.colorScheme;
+  gfxSetBgColor(cs.background);
+  gfxClearRect(ox, oy, 40, 20);
+  gfxSetFgColor(cs.textTitles);
+  gfxPrint(ox + 1, oy + 1, "TAP A PAGE:");
+  const char *now = "OTHER";
+  for (int i = 0; i < dualButtonCount; i++)
+    if (currentScreen == dualButtons[i].screen) now = dualButtons[i].label;
+  gfxSetFgColor(cs.textValue);
+  gfxPrint(ox + 12, oy + 1, now);
+  for (int i = 0; i < dualButtonCount; i++) {
+    int bx = ox + (i % 5) * 8;
+    int by = oy + 3 + (i / 5) * 5;
+    int active = (currentScreen == dualButtons[i].screen);
+    gfxSetBgColor(active ? cs.selection : cs.background);
+    gfxClearRect(bx, by, 8, 4);
+    gfxSetFgColor(active ? cs.textDefault : cs.textInfo);
+    gfxPrint(bx + 1, by + 1, dualButtons[i].label);
+  }
+  gfxSetBgColor(cs.background);
+  gfxSetFgColor(cs.textInfo);
+  gfxPrint(ox + 1, oy + 18, "MIXER>SONG>CHAIN>PHRASE>INSTR>TABLE");
+  gfxPrint(ox + 1, oy + 19, "CCT_DUAL_SCREEN=0 disables");
+}
+
+static int dualScreenTap(int col, int row) {
+  if (!dualEnabled()) return 0;
+  if (!currentScreen || currentScreen == &screenTitle ||
+      currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC)
+    return 0;
+  int ox = 0, oy = 0;
+  dualOrigin(&ox, &oy);
+  int rx = col - ox, ry = row - oy;
+  if (rx < 0 || rx >= 40 || ry < 0 || ry >= 20) return 0;
+  for (int i = 0; i < dualButtonCount; i++) {
+    int bx = (i % 5) * 8, by = 3 + (i / 5) * 5;
+    if (rx >= bx && rx < bx + 8 && ry >= by && ry < by + 4) {
+      screenSetup(dualButtons[i].screen,
+                  dualButtons[i].useInstrument ? cInstrument : -1);
+      break;
+    }
+  }
+  return 1; // swallow any other tap inside the lower panel
+}
+
 void screenDraw() {
   screenApplyPending();
   // The character picker owns the whole canvas.  Live screen updates (for
@@ -172,6 +258,7 @@ void screenDraw() {
   currentScreen->draw();
   if (currentScreen != &screenTitle && currentScreen != &screenGroovebox)
     drawScreenMap();
+  dualScreenDrawLower();
 
   ScreenOverlayCoordinates overlay;
   // Audio-restart notice overrides the message area while active. The text
@@ -657,6 +744,7 @@ static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
 }
 
 int screenTouchTap(int col, int row) {
+  if (dualScreenTap(col, row)) return 1;
   EditHistoryScope history("Touch edit");
   row -= screenScopeRows(currentScreen);
   int targetCol, targetRow;

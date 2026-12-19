@@ -31,8 +31,22 @@ static bool sndRotationFailed = false;
 #define PRINT_BUFFER_SIZE (256)
 #define TEXT_COLS (40)
 #define TEXT_ROWS (20)
+static int cctPanelOffsetX(void);
+static int cctRightExtraX(void);
+static int cctGridColFromPixelX(int px);
 
-#define CHAR_X(x) ((x) * charW + offsetX)
+// BananaOS panels mode (SDL_BANANA_PANELS=side, set by launcher): one wide
+// window spans both panels -> left 40 cols = top panel, right 40 = bottom.
+static int cctDualPanelsSide(void) {
+  const char *p = getenv("SDL_BANANA_PANELS");
+  if (p && p[0] && strcmp(p, "0") != 0 && strcmp(p, "none") != 0) return 1;
+  const char *d = getenv("CCT_DUAL_SCREEN");
+  const char *l = getenv("CCT_DUAL_LAYOUT");
+  return d && strcmp(d, "1") == 0 && l && strcmp(l, "side") == 0;
+}
+static int cctEffCols(void) { return TEXT_COLS * (cctDualPanelsSide() ? 2 : 1); }
+
+#define CHAR_X(x) ((x) * charW + offsetX + (((x) >= TEXT_COLS && cctDualPanelsSide()) ? cctRightExtraX() : 0))
 #define CHAR_Y(y) (((y) + gfxGetContentRowOffset()) * charH + offsetY)
 
 #ifdef TOUCH_INPUT
@@ -123,6 +137,23 @@ static int charW;
 static int charH;
 static int offsetX;
 static int offsetY;
+
+static int cctPanelOffsetX(void) {
+  if (!cctDualPanelsSide() || charW <= 0 || screenW <= 0) return 0;
+  int o = (screenW / 2 - TEXT_COLS * charW) / 2;
+  return o > 0 ? o : 0;
+}
+static int cctRightExtraX(void) {
+  if (!cctDualPanelsSide() || charW <= 0 || screenW <= 0) return 0;
+  int e = screenW / 2 - TEXT_COLS * charW;
+  return e > 0 ? e : 0;
+}
+static int cctGridColFromPixelX(int px) {
+  int base = px;
+  if (cctDualPanelsSide() && screenW > 0 && px >= screenW / 2) base -= cctRightExtraX();
+  if (charW <= 0) return 0;
+  return (base - offsetX) / charW;
+}
 static int isDirty;
 static const FontResolution* currentResolution = NULL;
 static SDL_Texture* fontTexture = NULL;
@@ -139,7 +170,7 @@ struct BitmapTexture {
   uint32_t color;
   bool dirty;
 };
-static CachedCell cellCache[TEXT_ROWS][TEXT_COLS];
+static CachedCell cellCache[TEXT_ROWS][TEXT_COLS * 2];
 
 static void invalidateCellCache(void) {
   memset(cellCache, 0, sizeof(cellCache));
@@ -149,7 +180,7 @@ static void invalidateCellRect(int x, int y, int w, int h) {
   const int firstRow = y + gfxGetContentRowOffset();
   for (int row = firstRow; row < firstRow + h; ++row)
     for (int col = x; col < x + w; ++col)
-      if (row >= 0 && row < TEXT_ROWS && col >= 0 && col < TEXT_COLS)
+      if (row >= 0 && row < TEXT_ROWS && col >= 0 && col < TEXT_COLS * 2)
         cellCache[row][col].valid = false;
 }
 
@@ -496,8 +527,19 @@ void gfxTitlePresent(void) {
   if (!titleTexture) return;
   SDL_RenderFlush(renderer);
   useCompositionTarget();
-  SDL_Rect destination = {0, 0, logicalW, logicalH};
-  SDL_RenderCopy(renderer, titleTexture, NULL, &destination);
+  if (cctDualPanelsSide()) {
+    // RG DS+ panels: the 256x224 title texture must not scale to the
+    // combined 2048-wide logical size. Confine it to the top panel's
+    // grid rect (same relative placement as a single screen) and clear
+    // everything else, including the bottom panel, to the title bg.
+    SDL_SetRenderDrawColor(renderer, 5, 12, 31, 255);
+    SDL_RenderClear(renderer);
+    SDL_Rect destination = {offsetX, offsetY, TEXT_COLS * charW, TEXT_ROWS * charH};
+    SDL_RenderCopy(renderer, titleTexture, NULL, &destination);
+  } else {
+    SDL_Rect destination = {0, 0, logicalW, logicalH};
+    SDL_RenderCopy(renderer, titleTexture, NULL, &destination);
+  }
 #else
   if (!titleTexture) return;
   selectRenderTarget(NULL);
@@ -870,7 +912,7 @@ int gfxSetup(int *screenWidth, int *screenHeight) {
   // remains 640x480. Select the font against the canvas's fixed tracker grid.
   currentResolution = fontSelectResolution(fontGetCurrent(), 640, 480);
 #else
-  currentResolution = fontSelectResolution(fontGetCurrent(), screenW, screenH);
+  currentResolution = fontSelectResolution(fontGetCurrent(), cctDualPanelsSide() ? screenW / 2 : screenW, screenH);
 #endif
   if (currentResolution) {
     charW = currentResolution->charWidth;
@@ -885,6 +927,8 @@ int gfxSetup(int *screenWidth, int *screenHeight) {
   int textWindowW = TEXT_COLS * charW;
   int textWindowH = TEXT_ROWS * charH;
   offsetX = (screenW - textWindowW) / 2;
+  if (cctDualPanelsSide()) offsetX = cctPanelOffsetX();
+  fprintf(stderr, "[cct] panels=%d screen=%dx%d char=%dx%d offsetX=%d logical=%dx%d pOff=%d rExtra=%d\n", cctDualPanelsSide(), screenW, screenH, charW, charH, offsetX, logicalW, logicalH, cctPanelOffsetX(), cctRightExtraX());
 #ifdef MOBILE_BUILD
   offsetY = 0;
 #else
@@ -1182,9 +1226,9 @@ void gfxPrint(int x, int y, const char* text) {
       continue;
     }
 
-    const int col = (cx - offsetX) / charW;
+    const int col = cctGridColFromPixelX(cx);
     const int row = (cy - offsetY) / charH;
-    CachedCell* cached = row >= 0 && row < TEXT_ROWS && col >= 0 && col < TEXT_COLS
+    CachedCell* cached = row >= 0 && row < TEXT_ROWS && col >= 0 && col < TEXT_COLS * 2
       ? &cellCache[row][col] : NULL;
     // The canvas can be replaced or cleared outside individual cell draws
     // (resize, fullscreen and device reset). Always repaint requested text;
@@ -1209,7 +1253,7 @@ void gfxPrint(int x, int y, const char* text) {
     }
 
     cx += charW;
-    if (cx >= offsetX + TEXT_COLS * charW) {
+    if (cx >= CHAR_X(cctEffCols())) {
       cx = CHAR_X(x);
       cy += charH;
     }
@@ -1548,7 +1592,7 @@ void gfxReloadFont(void) {
   invalidateCellCache();
   destroyRenderTarget(fontTexture);
 
-  currentResolution = fontSelectResolution(fontGetCurrent(), screenW, screenH);
+  currentResolution = fontSelectResolution(fontGetCurrent(), cctDualPanelsSide() ? screenW / 2 : screenW, screenH);
   if (currentResolution) {
     charW = currentResolution->charWidth;
     charH = currentResolution->charHeight;
@@ -1557,6 +1601,8 @@ void gfxReloadFont(void) {
   int textWindowW = TEXT_COLS * charW;
   int textWindowH = TEXT_ROWS * charH;
   offsetX = (screenW - textWindowW) / 2;
+  if (cctDualPanelsSide()) offsetX = cctPanelOffsetX();
+  fprintf(stderr, "[cct] panels=%d screen=%dx%d char=%dx%d offsetX=%d logical=%dx%d pOff=%d rExtra=%d\n", cctDualPanelsSide(), screenW, screenH, charW, charH, offsetX, logicalW, logicalH, cctPanelOffsetX(), cctRightExtraX());
 #ifdef MOBILE_BUILD
   offsetY = 0;
 #else
@@ -1688,9 +1734,11 @@ int gfxGetTouchGridPosition(int physicalX, int physicalY, int* col, int* row) {
   }
 #endif
   if (!charW || !charH || logicalX < offsetX || logicalY < offsetY) return 0;
-  int gridX = (logicalX - offsetX) / charW;
+  int gridX = cctGridColFromPixelX(logicalX);
+  if (cctDualPanelsSide() && screenW > 0 && logicalX < screenW / 2 && gridX >= cctEffCols()) return 0;
+  if (cctDualPanelsSide() && screenW > 0 && logicalX >= screenW / 2 && logicalX < screenW / 2 + offsetX) return 0;
   int gridY = (logicalY - offsetY) / charH;
-  if (gridX < 0 || gridX >= TEXT_COLS || gridY < 0 || gridY >= TEXT_ROWS) return 0;
+  if (gridX < 0 || gridX >= cctEffCols() || gridY < 0 || gridY >= TEXT_ROWS * (cctDualPanelsSide() ? 2 : 1)) return 0;
   if (col) *col = gridX;
   if (row) *row = gridY;
   return 1;
