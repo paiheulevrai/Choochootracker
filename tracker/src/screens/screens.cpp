@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "screens.h"
+#include "../app.h"
 #include "edit_history.h"
 #include "field_style.h"
 #include "screen_settings.h"
@@ -508,11 +509,11 @@ static int dualScreenTap(int col, int row) {
       switch (b.action) {
         case DLA_PLAY_TOGGLE:
           if (dualIsPlaying()) chipnomadQueuePlaybackStop(chipnomadState);
-          else chipnomadQueuePlaybackStartSong(chipnomadState, song, 0, 1);
+          else appStartPlayback(ScreenPlaybackLevel::song, track, song, 0);
           break;
-        case DLA_PLAY_TOP:    chipnomadQueuePlaybackStartSong(chipnomadState, 0, 0, 1); break;
-        case DLA_PLAY_CHAIN:  chipnomadQueuePlaybackStartChain(chipnomadState, track, song, chain, 1); break;
-        case DLA_PLAY_PHRASE: chipnomadQueuePlaybackStartPhrase(chipnomadState, track, song, chain, 1); break;
+        case DLA_PLAY_TOP:    appStartPlayback(ScreenPlaybackLevel::song, track, 0, 0); break;
+        case DLA_PLAY_CHAIN:  appStartPlayback(ScreenPlaybackLevel::chain, track, song, chain); break;
+        case DLA_PLAY_PHRASE: appStartPlayback(ScreenPlaybackLevel::phrase, track, song, chain); break;
         default:
           dualOpenScreen(b.screen, b.useInstrument);
           break;

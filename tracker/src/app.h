@@ -16,6 +16,8 @@ void appActivateProject(void);
 void appPublishProjectEdit(void);
 void appCleanup(void);
 void appDraw(void);
+enum class ScreenPlaybackLevel : int;
+void appStartPlayback(ScreenPlaybackLevel level, int track, int songRow, int chainRow);
 void appSetStickLiveMode(StickLiveMode mode);
 void appOnEvent(MainLoopEventData eventData);
 // Drop held-button state after changing the input mapping. A key-up event may
