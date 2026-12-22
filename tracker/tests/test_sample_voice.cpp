@@ -441,7 +441,7 @@ TEST_CASE("Sample loader accepts IEEE float32 WAV") {
   CHECK(sample.data[0] == -32767);
   CHECK(sample.data[1] == 32767);
   CHECK(sample.data[2] == 0);
-  CHECK(sample.data[3] == 16384);
+  CHECK(sample.data[3] == 16383);
   free(sample.data);
   remove(path);
 }

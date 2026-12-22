@@ -6,6 +6,8 @@
 #include "link/link_backend.h"
 #include "midi/midi_router.h"
 #include "common.h"
+#include "app.h"
+#include "screens/screens.h"
 
 #include <chrono>
 #include <cstdint>
@@ -28,7 +30,8 @@ uint64_t nowMicros() {
 // real steady_clock so timed starts (also steady_clock-based) line up
 // with the audio thread's time base. scheduleOutput/flush must be
 // non-null: midiRouterPanic sends All Notes Off unconditionally.
-uint64_t realNowMicros(void*) { return nowMicros(); }
+uint64_t clockOffsetMicros = 0;
+uint64_t realNowMicros(void*) { return nowMicros() + clockOffsetMicros; }
 void noopScheduleOutput(void*, const MidiEvent*, uint64_t) {}
 void noopFlushOutputQueue(void*) {}
 const MidiBackend kRealClockBackend = {
@@ -51,6 +54,8 @@ struct TransportFakeState {
   int peers = 0;
   double sessionTempo = 0.0;
   int sessionIsPlaying = 0;
+  uint64_t launchDelayMicros = 0;
+  int launchRequests = 0;
 };
 TransportFakeState g_transportFake;
 
@@ -82,7 +87,8 @@ int fakeCapture(void* userdata, void*, double* tempo, double* beat,
 }
 uint64_t fakeRequestBeatAtLaunch(void* userdata, void*, double) {
   TransportFakeState* fake = (TransportFakeState*)userdata;
-  if (fake->enabled && fake->peers > 0) return nowMicros();
+  ++fake->launchRequests;
+  if (fake->enabled && fake->peers > 0) return nowMicros() + fake->launchDelayMicros;
   return 0;
 }
 void fakeOnAudioFrame(void*, void*, uint64_t, uint64_t) {}
@@ -151,6 +157,7 @@ struct TransportFixture {
 
   TransportFixture() {
     g_transportFake = TransportFakeState{};
+    clockOffsetMicros = 0;
     midiRouterSetBackend(&kRealClockBackend);
     linkClientSetBackend(&kTransportFakeBackend);
     state = chipnomadCreate();
@@ -165,7 +172,12 @@ struct TransportFixture {
     // Minimal playable song: chain 0 row 0 -> phrase 0, so
     // playbackStartSong actually puts tracks into song mode.
     p->song[0][0] = 0;
+    p->song[1][0] = 0;
     p->chains[0].rows[0].phrase = 0;
+    p->chains[0].rows[1].phrase = 0;
+    p->patterns[0].length = 2;
+    p->patterns[0].bars[0].phrase = 0;
+    p->patterns[0].bars[1].phrase = 0;
     p->phrases[0].rows[0].note = 60;
     p->phrases[0].rows[0].instrument = 0;
     chipnomadInitChips(state, 44100, nullptr);
@@ -193,6 +205,63 @@ struct TransportFixture {
 }  // namespace
 
 TEST_SUITE("Link transport") {
+
+TEST_CASE("dual-panel playback restarts the selected level") {
+  TransportFixture fixture;
+  auto* state = fixture.state;
+  ScreenPlaybackLevel level = ScreenPlaybackLevel::song;
+  PlaybackMode expected = PlaybackMode::song;
+  bool simplified = false;
+  SUBCASE("song") {}
+  SUBCASE("chain") { level = ScreenPlaybackLevel::chain; expected = PlaybackMode::chain; }
+  SUBCASE("phrase") { level = ScreenPlaybackLevel::phrase; expected = PlaybackMode::phrase; }
+  SUBCASE("simplified phrase uses chain playback") {
+    level = ScreenPlaybackLevel::phrase;
+    expected = PlaybackMode::chain;
+    simplified = true;
+  }
+  state->project.viewMode = simplified ? ViewMode::simplified : ViewMode::classic;
+  appSettings.clockSource = ClockSource::internal;
+  float buffer[4096] = {};
+  appStartPlayback(ScreenPlaybackLevel::song, 0, 0, 0);
+  chipnomadRender(state, buffer, 2048);
+  REQUIRE(chipnomadGetPlaybackStatus(state)->isPlaying);
+  appStartPlayback(level, 0, 1, 1);
+  chipnomadRender(state, buffer, 2048);
+  const auto* status = chipnomadGetPlaybackStatus(state);
+  CHECK(status->isPlaying);
+  CHECK(status->tracks[0].mode == expected);
+  CHECK(status->tracks[0].songRow == 1);
+  CHECK(status->tracks[0].chainRow == 1);
+}
+
+TEST_CASE("dual-panel Link launch waits for the requested downbeat") {
+  TransportFixture fixture;
+  auto* state = fixture.state;
+  ScreenPlaybackLevel level = ScreenPlaybackLevel::song;
+  PlaybackMode expected = PlaybackMode::song;
+  SUBCASE("song") {}
+  SUBCASE("chain") { level = ScreenPlaybackLevel::chain; expected = PlaybackMode::chain; }
+  SUBCASE("phrase") { level = ScreenPlaybackLevel::phrase; expected = PlaybackMode::phrase; }
+  appSettings.clockSource = ClockSource::internal;
+  float buffer[4096] = {};
+  appStartPlayback(ScreenPlaybackLevel::song, 0, 0, 0);
+  chipnomadRender(state, buffer, 2048);
+  REQUIRE(chipnomadGetPlaybackStatus(state)->isPlaying);
+  g_transportFake.peers = 1;
+  g_transportFake.launchDelayMicros = 10000000;
+  appSettings.clockSource = ClockSource::link;
+  appStartPlayback(level, 0, 1, 1);
+  CHECK(g_transportFake.launchRequests == 1);
+  chipnomadRender(state, buffer, 2048);
+  CHECK_FALSE(chipnomadGetPlaybackStatus(state)->isPlaying);
+  clockOffsetMicros = 11000000;
+  chipnomadRender(state, buffer, 2048);
+  const auto* status = chipnomadGetPlaybackStatus(state);
+  CHECK(status->isPlaying);
+  CHECK(status->tracks[0].mode == expected);
+  CHECK(status->tracks[0].songRow == 1);
+}
 
 TEST_CASE("transport follow: joining a playing session starts playback") {
   TransportFixture fixture;

@@ -797,9 +797,34 @@ static int queueLinkAlignedStart(int songRow, int chainRow, int loop, ScreenPlay
     queued = chipnomadQueuePlaybackStartPhrase(chipnomadState, trackIdx, songRow, chainRow, loop, launchTime);
   else
     queued = chipnomadQueuePlaybackStartSongAtTime(chipnomadState, songRow, chainRow, loop, launchTime);
-  if (!queued) return 0;
+  if (!queued) {
+    screenMessage(MESSAGE_TIME_ERROR, "Playback start failed");
+    return -1;
+  }
   screenMessage(MESSAGE_TIME, "Link: waiting for downbeat");
   return 1;
+}
+
+void appStartPlayback(ScreenPlaybackLevel level, int track, int songRow, int chainRow) {
+  if (!chipnomadState) return;
+  if (level != ScreenPlaybackLevel::song && level != ScreenPlaybackLevel::chain &&
+      level != ScreenPlaybackLevel::phrase) {
+    screenMessage(MESSAGE_TIME_ERROR, "Invalid playback mode");
+    return;
+  }
+  if (level == ScreenPlaybackLevel::phrase &&
+      chipnomadState->project.viewMode == ViewMode::simplified)
+    level = ScreenPlaybackLevel::chain;
+  chipnomadQueuePlaybackStop(chipnomadState);
+  waveformDisplayInvalidate();
+  waveformDisplayRefresh();
+  if (queueLinkAlignedStart(songRow, chainRow, 1, level, track)) return;
+  int queued = level == ScreenPlaybackLevel::song
+    ? chipnomadQueuePlaybackStartSong(chipnomadState, songRow, chainRow, 1)
+    : level == ScreenPlaybackLevel::chain
+      ? chipnomadQueuePlaybackStartChain(chipnomadState, track, songRow, chainRow, 1)
+      : chipnomadQueuePlaybackStartPhrase(chipnomadState, track, songRow, chainRow, 1);
+  if (!queued) screenMessage(MESSAGE_TIME_ERROR, "Playback start failed");
 }
 
 /**
