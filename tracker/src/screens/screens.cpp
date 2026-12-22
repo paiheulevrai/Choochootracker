@@ -197,6 +197,24 @@ static const DualButton dualButtons[] = {
 static const int dualButtonCount =
     (int)(sizeof(dualButtons) / sizeof(dualButtons[0]));
 
+static void dualOpenScreen(const AppScreen *screen, int useInstrument) {
+  if (useInstrument) {
+    if (!chipnomadState || cInstrument < 0 || cInstrument >= PROJECT_MAX_INSTRUMENTS) {
+      screenMessage(MESSAGE_TIME_ERROR, "No instrument selected");
+      return;
+    }
+    const InstrumentType type = chipnomadState->project.instruments[cInstrument].type;
+    if ((screen == &screenSampleSettings && type != InstrumentType::Sample) ||
+        (screen == &screenSoundFontEdit && type != InstrumentType::SoundFont) ||
+        (screen == &screenMonkEdit && type != InstrumentType::Monk) ||
+        (screen == &screenFMEdit && !fmEditSupported(type))) {
+      screenMessage(MESSAGE_TIME_ERROR, "Incompatible instrument");
+      return;
+    }
+  }
+  screenSetup(screen, useInstrument ? cInstrument : screen == &screenGroove ? 0 : -1);
+}
+
 // ==== Dual-screen lower panel: switchable modes (NAV / LIVE / STATE / VIZ) ====
 // Far-right rail (relative cols 34..39) switches mode at any time:
 // side-by-side that is absolute cols 74..79, stacked it is 34..39.
@@ -479,8 +497,7 @@ static int dualScreenTap(int col, int row) {
     for (int i = 0; i < dualButtonCount; i++) {
       int bx = (i % 3) * 11, by = 3 + (i / 3) * 3;
       if (rx >= bx && rx < bx + 11 && ry >= by && ry < by + 3) {
-        screenSetup(dualButtons[i].screen,
-                    dualButtons[i].useInstrument ? cInstrument : -1);
+        dualOpenScreen(dualButtons[i].screen, dualButtons[i].useInstrument);
         break;
       }
     }
@@ -500,7 +517,7 @@ static int dualScreenTap(int col, int row) {
         case DLA_PLAY_CHAIN:  chipnomadQueuePlaybackStartChain(chipnomadState, track, song, chain, 1); break;
         case DLA_PLAY_PHRASE: chipnomadQueuePlaybackStartPhrase(chipnomadState, track, song, chain, 1); break;
         default:
-          screenSetup(b.screen, b.useInstrument ? cInstrument : -1);
+          dualOpenScreen(b.screen, b.useInstrument);
           break;
       }
       break;
