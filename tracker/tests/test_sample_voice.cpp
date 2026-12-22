@@ -390,6 +390,91 @@ TEST_CASE("Sample loader accepts signed PCM24 WAV") {
   remove(path);
 }
 
+TEST_CASE("Sample loader accepts signed PCM32 WAV") {
+  const char* path = "build/tests/test_pcm32.wav";
+  FILE* file = fopen(path, "wb");
+  REQUIRE(file != nullptr);
+  fwrite("RIFF", 1, 4, file); writeU32(file, 56);
+  fwrite("WAVEfmt ", 1, 8, file); writeU32(file, 16);
+  writeU16(file, 1); writeU16(file, 1); writeU32(file, 8000);
+  writeU32(file, 32000); writeU16(file, 4); writeU16(file, 32);
+  fwrite("data", 1, 4, file); writeU32(file, 16);
+  writeU32(file, 0x80000000u);
+  writeU32(file, 0x7FFFFFFFu);
+  writeU32(file, 0);
+  writeU32(file, 0x40000000u);
+  fclose(file);
+
+  InstrumentSample sample;
+  std::memset(&sample, 0, sizeof(sample));
+  char error[64];
+  CHECK(sampleLoadWav16(path, &sample, error, sizeof(error)) == 0);
+  REQUIRE(sample.data != nullptr);
+  CHECK(sample.frameCount == 4);
+  CHECK(sample.data[0] == -32768);
+  CHECK(sample.data[1] == 32767);
+  CHECK(sample.data[2] == 0);
+  CHECK(sample.data[3] == 16384);
+  free(sample.data);
+  remove(path);
+}
+
+TEST_CASE("Sample loader accepts IEEE float32 WAV") {
+  const char* path = "build/tests/test_float32.wav";
+  FILE* file = fopen(path, "wb");
+  REQUIRE(file != nullptr);
+  fwrite("RIFF", 1, 4, file); writeU32(file, 56);
+  fwrite("WAVEfmt ", 1, 8, file); writeU32(file, 16);
+  writeU16(file, 3); writeU16(file, 1); writeU32(file, 8000);
+  writeU32(file, 32000); writeU16(file, 4); writeU16(file, 32);
+  fwrite("data", 1, 4, file); writeU32(file, 16);
+  const float samples[] = {-1.0f, 1.0f, 0.0f, 0.5f};
+  fwrite(samples, sizeof(float), 4, file);
+  fclose(file);
+
+  InstrumentSample sample;
+  std::memset(&sample, 0, sizeof(sample));
+  char error[64];
+  CHECK(sampleLoadWav16(path, &sample, error, sizeof(error)) == 0);
+  REQUIRE(sample.data != nullptr);
+  CHECK(sample.frameCount == 4);
+  CHECK(sample.data[0] == -32767);
+  CHECK(sample.data[1] == 32767);
+  CHECK(sample.data[2] == 0);
+  CHECK(sample.data[3] == 16384);
+  free(sample.data);
+  remove(path);
+}
+
+TEST_CASE("Sample loader accepts WAVE_FORMAT_EXTENSIBLE PCM WAV") {
+  const char* path = "build/tests/test_extensible_pcm.wav";
+  FILE* file = fopen(path, "wb");
+  REQUIRE(file != nullptr);
+  fwrite("RIFF", 1, 4, file); writeU32(file, 68);
+  fwrite("WAVEfmt ", 1, 8, file); writeU32(file, 40);
+  writeU16(file, 0xFFFE); writeU16(file, 1); writeU32(file, 8000);
+  writeU32(file, 16000); writeU16(file, 2); writeU16(file, 16);
+  writeU16(file, 22); writeU16(file, 16); writeU32(file, 1);
+  writeU16(file, 1); writeU16(file, 0);
+  const uint8_t guidTail[] = {0x00, 0x00, 0x10, 0x00, 0x80, 0x00,
+                              0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+  fwrite(guidTail, 1, sizeof(guidTail), file);
+  fwrite("data", 1, 4, file); writeU32(file, 4);
+  writeU16(file, 0x8000); writeU16(file, 0x7FFF);
+  fclose(file);
+
+  InstrumentSample sample;
+  std::memset(&sample, 0, sizeof(sample));
+  char error[64];
+  CHECK(sampleLoadWav16(path, &sample, error, sizeof(error)) == 0);
+  REQUIRE(sample.data != nullptr);
+  CHECK(sample.frameCount == 2);
+  CHECK(sample.data[0] == -32768);
+  CHECK(sample.data[1] == 32767);
+  free(sample.data);
+  remove(path);
+}
+
 TEST_CASE("SampleVoice stretch mode 0 keeps plain playback behavior") {
   int16_t pcm[64];
   for (int i = 0; i < 64; ++i) pcm[i] = (int16_t)(i * 500);
