@@ -13,6 +13,12 @@ See [the changelog](../CHANGELOG.md) for release details.
 
 Releases after **v1.0.26-alpha** use the **Beta** label.
 
+## Experimental dual-screen support
+
+On RG DS+ with BananaOS, the lower screen provides touch navigation and
+playback controls. This mode is experimental and needs device testing.
+Set `CCT_VIDEO=off` or `CCT_DUAL_SCREEN=0` to disable it.
+
 ## Undo / redo
 
 Phrase, Chain, Song and Table edits share a session-only undo/redo history.

@@ -166,22 +166,14 @@ void screenApplyPending() {
 
 
 // ==== Dual-screen lower panel (RG DS / RG DS+): tappable page overview ====
-// Force: CCT_DUAL_SCREEN=1 / =0    Side-by-side: CCT_DUAL_LAYOUT=side
-static int dualSideBySide(void) {
-  const char *e = getenv("CCT_DUAL_LAYOUT");
-  if (e && strcmp(e, "side") == 0) return 1;
-  return appSettings.screenWidth >= appSettings.screenHeight * 2;
-}
+// Only the explicitly enabled side-by-side layout is supported.
 static int dualEnabled(void) {
   const char *e = getenv("CCT_DUAL_SCREEN");
-  if (e && strcmp(e, "0") == 0) return 0;
-  if (e && strcmp(e, "1") == 0) return 1;
-  if (appSettings.screenWidth <= 0 || appSettings.screenHeight <= 0) return 0;
-  return appSettings.screenHeight >= appSettings.screenWidth * 3 / 2 ||
-         appSettings.screenWidth >= appSettings.screenHeight * 2;
+  const char *layout = getenv("CCT_DUAL_LAYOUT");
+  return e && strcmp(e, "1") == 0 && layout && strcmp(layout, "side") == 0;
 }
 static void dualOrigin(int *ox, int *oy) {
-  if (dualSideBySide()) { *ox = 40; *oy = 0; } else { *ox = 0; *oy = 20; }
+  *ox = 40; *oy = 0;
 }
 struct DualButton { const char *label; const AppScreen *screen; int useInstrument; };
 static const DualButton dualButtons[] = {
@@ -198,6 +190,7 @@ static const int dualButtonCount =
     (int)(sizeof(dualButtons) / sizeof(dualButtons[0]));
 
 static void dualOpenScreen(const AppScreen *screen, int useInstrument) {
+  if (currentScreen == &screenSampleSettings && screen == currentScreen) return;
   if (useInstrument) {
     if (!chipnomadState || cInstrument < 0 || cInstrument >= PROJECT_MAX_INSTRUMENTS) {
       screenMessage(MESSAGE_TIME_ERROR, "No instrument selected");
@@ -212,6 +205,8 @@ static void dualOpenScreen(const AppScreen *screen, int useInstrument) {
       return;
     }
   }
+  if (currentScreen == &screenSampleSettings && screen != currentScreen)
+    sampleEditorLeave();
   screenSetup(screen, useInstrument ? cInstrument : screen == &screenGroove ? 0 : -1);
 }
 
@@ -459,6 +454,7 @@ static void dualScreenDrawLower(void) {
   if (!currentScreen || currentScreen == &screenTitle ||
       currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC)
     return;
+  ScreenOverlayCoordinates overlay;
   int ox = 0, oy = 0;
   dualOrigin(&ox, &oy);
   const ColorScheme cs = appSettings.colorScheme;
@@ -477,6 +473,7 @@ static void dualScreenDrawLower(void) {
 
 static int dualScreenTap(int col, int row) {
   if (!dualEnabled()) return 0;
+  if (charEditIsOpen()) return 0;
   if (!currentScreen || currentScreen == &screenTitle ||
       currentScreen == &screenSelectionPopup || currentScreen == &screenMidiCC)
     return 0;

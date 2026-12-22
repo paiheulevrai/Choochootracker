@@ -77,15 +77,24 @@ if [ "$CFW_NAME" = "ArkOS" ] && [ -z "$AUDIODEV" ]; then
   export CCT_AUDIODEV_FALLBACK="plughw:0,0"
 fi
 
-# --- BananaOS RG DS/RG DS+ dual panels ---
+# --- Experimental BananaOS RG DS+ dual panels ---
 # evdev honours SDL_BANANA_PANELS: one wide window over both panels.
-# side (default) = 2048x768 on RG DS+. CCT_VIDEO=off skips this block.
-if [ -f /usr/libexec/banana/one-panel ] || grep -qis banana /etc/os-release 2>/dev/null; then
-  if [ "${CCT_VIDEO:-panels}" != "off" ]; then
+# CCT_VIDEO=off or CCT_DUAL_SCREEN=0 disables this mode.
+device_model=""
+if [ -r /sys/firmware/devicetree/base/model ]; then
+  device_model=$(tr -d '\000' < /sys/firmware/devicetree/base/model)
+fi
+if [ "$device_model" = "Anbernic RG DS Plus" ] &&
+   { [ -f /usr/libexec/banana/one-panel ] || grep -qis banana /etc/os-release 2>/dev/null; }; then
+  if [ "${CCT_VIDEO:-panels}" = "off" ]; then
+    export CCT_DUAL_SCREEN=0
+  fi
+  if [ "${CCT_VIDEO:-panels}" != "off" ] && [ "${CCT_DUAL_SCREEN:-1}" = "1" ]; then
     export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-evdev}"
-    export SDL_BANANA_PANELS="${CCT_PANELS:-side}"
+    export SDL_BANANA_PANELS=side
     export SDL_RENDER_DRIVER="${SDL_RENDER_DRIVER:-software}"
-    export CCT_DUAL_SCREEN="${CCT_DUAL_SCREEN:-1}"
+    export CCT_DUAL_SCREEN=1
+    export CCT_DUAL_LAYOUT=side
     echo "Banana panels: SDL_BANANA_PANELS=$SDL_BANANA_PANELS SDL_VIDEODRIVER=$SDL_VIDEODRIVER"
     if [ -f /usr/libexec/banana/one-panel ]; then
       # dual-screen path: locate bottom backlight, then immediately restore it (no trap)

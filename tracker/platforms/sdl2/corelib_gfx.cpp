@@ -38,8 +38,6 @@ static int cctGridColFromPixelX(int px);
 // BananaOS panels mode (SDL_BANANA_PANELS=side, set by launcher): one wide
 // window spans both panels -> left 40 cols = top panel, right 40 = bottom.
 static int cctDualPanelsSide(void) {
-  const char *p = getenv("SDL_BANANA_PANELS");
-  if (p && p[0] && strcmp(p, "0") != 0 && strcmp(p, "none") != 0) return 1;
   const char *d = getenv("CCT_DUAL_SCREEN");
   const char *l = getenv("CCT_DUAL_LAYOUT");
   return d && strcmp(d, "1") == 0 && l && strcmp(l, "side") == 0;
@@ -1734,11 +1732,14 @@ int gfxGetTouchGridPosition(int physicalX, int physicalY, int* col, int* row) {
   }
 #endif
   if (!charW || !charH || logicalX < offsetX || logicalY < offsetY) return 0;
+  if (cctDualPanelsSide()) {
+    const int panelStart = logicalX < screenW / 2 ? 0 : screenW / 2;
+    if (logicalX < panelStart + offsetX ||
+        logicalX >= panelStart + offsetX + TEXT_COLS * charW) return 0;
+  }
   int gridX = cctGridColFromPixelX(logicalX);
-  if (cctDualPanelsSide() && screenW > 0 && logicalX < screenW / 2 && gridX >= cctEffCols()) return 0;
-  if (cctDualPanelsSide() && screenW > 0 && logicalX >= screenW / 2 && logicalX < screenW / 2 + offsetX) return 0;
   int gridY = (logicalY - offsetY) / charH;
-  if (gridX < 0 || gridX >= cctEffCols() || gridY < 0 || gridY >= TEXT_ROWS * (cctDualPanelsSide() ? 2 : 1)) return 0;
+  if (gridX < 0 || gridX >= cctEffCols() || gridY < 0 || gridY >= TEXT_ROWS) return 0;
   if (col) *col = gridX;
   if (row) *row = gridY;
   return 1;

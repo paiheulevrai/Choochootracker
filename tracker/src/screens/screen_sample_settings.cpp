@@ -2580,6 +2580,17 @@ static void draw(void) {
   }
 }
 
+void sampleEditorLeave(void) {
+  if (recordState == RecordState::recording || recordState == RecordState::armed)
+    recordStop();
+  recordStopPreview();
+  if (sampleLazyPlaybackActive || slicePreviewActive) {
+    chipnomadQueuePlaybackStopPreview(chipnomadState, *pSongTrack);
+    sampleLazyPlaybackActive = 0;
+    slicePreviewActive = 0;
+  }
+}
+
 static int inputScreenNavigation(int isKeyDown, int keys) {
   // Leaving the screen stops the LAZY preview and clears the flag: the
   // next screen's setup() never touches it, so without this the app-level
@@ -2604,9 +2615,7 @@ static int inputScreenNavigation(int isKeyDown, int keys) {
   // armed one) so the WAV is always closed and loaded before returning to
   // the instrument.
   if (isKeyDown && keys == keyOpt) {
-    if (recordState == RecordState::recording || recordState == RecordState::armed)
-      recordStop();
-    recordStopPreview();
+    sampleEditorLeave();
     screenSetup(&screenInstrument, cInstrument);
     return 1;
   }
