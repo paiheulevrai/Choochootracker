@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <math.h>
 
 // WAV file structures (little-endian)
 struct WavHeader {
@@ -32,7 +33,7 @@ static const char* errorMessages[] = {
   "Success",
   "File not found or cannot be opened",
   "Not a valid WAV file",
-  "Unsupported WAV format (only PCM 8/16/24/32-bit supported)",
+  "Unsupported WAV format (only PCM 8/16/24/32-bit or float32 supported)",
   "Invalid or corrupted WAV data",
   "Sample too large (exceeds maximum size)",
   "Memory allocation failed"
@@ -52,7 +53,8 @@ static int readWavHeader(FILE* file, WavHeader* header) {
   }
 
   // Validate RIFF header
-  if (memcmp(header->riffId, "RIFF", 4) != 0) {
+  if (memcmp(header->riffId, "RIFF", 4) != 0 &&
+      memcmp(header->riffId, "RF64", 4) != 0) {
     return 0;
   }
 
@@ -96,9 +98,27 @@ static int readFmtChunk(FILE* file, WavFmtChunk* fmt) {
       memcpy(fmt->chunkId, chunkId, 4);
       fmt->chunkSize = chunkSize;
 
+      // WAVE_FORMAT_EXTENSIBLE stores the real format in the SubFormat GUID.
+      // Accept PCM and IEEE float subformats.
+      if (fmt->audioFormat == 0xFFFE && chunkSize >= 40) {
+        uint16_t cbSize, validBits;
+        uint32_t channelMask;
+        uint16_t subFormat;
+        if (fread(&cbSize, 2, 1, file) != 1 ||
+            fread(&validBits, 2, 1, file) != 1 ||
+            fread(&channelMask, 4, 1, file) != 1 ||
+            fread(&subFormat, 2, 1, file) != 1) return 0;
+        (void)cbSize;
+        (void)validBits;
+        (void)channelMask;
+        fmt->audioFormat = subFormat;
+        fseek(file, 14, SEEK_CUR); // remaining SubFormat GUID bytes
+        if (chunkSize > 40) fseek(file, chunkSize - 40, SEEK_CUR);
+      }
+
       // Skip any extra fmt data
       if (chunkSize > 16) {
-        fseek(file, chunkSize - 16, SEEK_CUR);
+        if (fmt->audioFormat == 0xFFFE) fseek(file, chunkSize - 16, SEEK_CUR);
       }
 
       return 1;
@@ -242,13 +262,26 @@ static uint8_t* readAndConvertSamples(FILE* file, const WavFmtChunk* fmt,
         }
 
         case 32: {
-          int32_t s;
-          if (fread(&s, 4, 1, file) != 1) {
-            free(output);
-            *result = WAV_ERROR_INVALID_DATA;
-            return NULL;
+          if (fmt->audioFormat == 3) {
+            float s;
+            if (fread(&s, 4, 1, file) != 1) {
+              free(output);
+              *result = WAV_ERROR_INVALID_DATA;
+              return NULL;
+            }
+            if (!isfinite(s)) s = 0.0f;
+            else if (s > 1.0f) s = 1.0f;
+            else if (s < -1.0f) s = -1.0f;
+            sample = (int32_t)(s * 2147483647.0f);
+          } else {
+            int32_t s;
+            if (fread(&s, 4, 1, file) != 1) {
+              free(output);
+              *result = WAV_ERROR_INVALID_DATA;
+              return NULL;
+            }
+            sample = s;
           }
-          sample = s;
           break;
         }
       }
@@ -305,8 +338,8 @@ uint8_t* loadWavFile(const char* path, uint16_t maxLength,
   }
 
   // Validate format
-  if (fmt.audioFormat != 1) {
-    *outResult = WAV_ERROR_UNSUPPORTED_FORMAT; // Not PCM
+  if (fmt.audioFormat != 1 && fmt.audioFormat != 3) {
+    *outResult = WAV_ERROR_UNSUPPORTED_FORMAT;
     fclose(file);
     return NULL;
   }

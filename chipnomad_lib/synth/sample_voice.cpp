@@ -939,6 +939,18 @@ int sampleLoadWav16FileCues(FILE* file, const char* path, InstrumentSample* samp
       (void)readU32(file, &ok);
       (void)readU16(file, &ok);
       bits = readU16(file, &ok);
+      if (format == 0xFFFE && size >= 40) {
+        (void)readU16(file, &ok); // cbSize
+        (void)readU16(file, &ok); // valid bits per sample; decode by container size
+        (void)readU32(file, &ok); // channel mask
+        const uint16_t subFormat = readU16(file, &ok);
+        (void)readU16(file, &ok); // sub-format GUID bytes 2-3
+        for (int i = 0; i < 12 && ok; ++i) {
+          if (fgetc(file) == EOF) ok = false;
+        }
+        if (subFormat == 1) format = 1;
+        else if (subFormat == 3) format = 3;
+      }
     } else if (!memcmp(id, "data", 4)) {
       dataOffset = ftell(file);
       dataSize = size;
@@ -962,10 +974,11 @@ int sampleLoadWav16FileCues(FILE* file, const char* path, InstrumentSample* samp
     if (fseek(file, nextChunk, SEEK_SET) != 0) ok = false;
   }
 
-  if (!ok || format != 1 || (channels != 1 && channels != 2) ||
-      (bits != 8 && bits != 16 && bits != 24) || sampleRate < 1000 ||
+  if (!ok || (format != 1 && format != 3) || (format == 3 && bits != 32) ||
+      (channels != 1 && channels != 2) ||
+      (bits != 8 && bits != 16 && bits != 24 && bits != 32) || sampleRate < 1000 ||
       sampleRate > 192000 || !dataOffset) {
-    snprintf(error, errorSize, "Need PCM8/16/24 mono/stereo WAV");
+    snprintf(error, errorSize, "Need PCM8/16/24/32 or float32 mono/stereo WAV");
     return 1;
   }
   uint32_t bytesPerSample = bits / 8;
@@ -982,14 +995,16 @@ int sampleLoadWav16FileCues(FILE* file, const char* path, InstrumentSample* samp
     return 1;
   }
   if (bits == 16) {
-    ok = fread(data, sizeof(int16_t), sampleCount, file) == sampleCount;
+    for (uint32_t i = 0; i < sampleCount && ok; ++i) {
+      data[i] = (int16_t)readU16(file, &ok);
+    }
   } else if (bits == 8) {
     for (uint32_t i = 0; i < sampleCount; i++) {
       int value = fgetc(file);
       if (value == EOF) { ok = false; break; }
       data[i] = (int16_t)((value - 128) << 8);
     }
-  } else {
+  } else if (bits == 24) {
     // 24-bit: three little-endian bytes per sample, sign-extended and
     // scaled down to 16-bit (arithmetic shift keeps the full-scale range).
     for (uint32_t i = 0; i < sampleCount; i++) {
@@ -998,6 +1013,26 @@ int sampleLoadWav16FileCues(FILE* file, const char* path, InstrumentSample* samp
       int32_t value = (int32_t)(bytes[0] | (bytes[1] << 8) | (bytes[2] << 16));
       if (value & 0x800000) value |= 0xFF000000;
       data[i] = (int16_t)(value >> 8);
+    }
+  } else if (format == 3) {
+    // IEEE float WAV: scale and clamp the normalized signal to int16.
+    for (uint32_t i = 0; i < sampleCount; i++) {
+      uint32_t raw = readU32(file, &ok);
+      if (!ok) break;
+      float value;
+      memcpy(&value, &raw, sizeof(value));
+      if (!isfinite(value)) value = 0.0f;
+      else if (value > 1.0f) value = 1.0f;
+      else if (value < -1.0f) value = -1.0f;
+      data[i] = (int16_t)(value * 32767.0f);
+    }
+  } else {
+    // 32-bit signed PCM.
+    for (uint32_t i = 0; i < sampleCount; i++) {
+      uint32_t raw = readU32(file, &ok);
+      if (!ok) break;
+      int32_t value = (int32_t)raw;
+      data[i] = (int16_t)(value >> 16);
     }
   }
   if (!ok) {
