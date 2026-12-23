@@ -713,7 +713,8 @@ int main(int argc,char** argv){
       else p.chains[PROJECT_MAX_CHAINS - 1].rows[0].phrase = 5;
       appChord(keyShift, keyOpt);
       appChord(keyShift, keyEdit);
-      require(p.song[0][1] == PROJECT_MAX_CHAINS - 1,
+      require(p.song[0][1] == PROJECT_MAX_CHAINS - 1 &&
+        strstr(screenGetActiveMessage(), "No chains to clone"),
         "clone at the last ID does not wrap or overwrite an earlier slot");
     }
     canonicalSimplifiedActive = false;
