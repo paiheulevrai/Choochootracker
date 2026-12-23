@@ -9,6 +9,7 @@
 #include "midi/midi_router.h"
 #include "midi/midi_recording.h"
 #include "playback_internal.h"
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -56,6 +57,33 @@ struct LayerPlayback {
 };
 
 } // namespace
+
+TEST_CASE("Instrument AMP scales stereo Audio In and Layer parent and child") {
+  auto render = [](bool layer, uint8_t parentAmp, uint8_t childAmp) {
+    LayerPlayback e;
+    e.state->project.instruments[0].amp = parentAmp;
+    e.state->project.instruments[1].amp = childAmp;
+    e.init();
+    e.note(0, layer ? 0 : 1);
+    e.render();
+    return std::vector<float>(e.output, e.output + 1920);
+  };
+  for (bool layer : {false, true}) {
+    const auto neutral = render(layer, 0, 0);
+    const auto child = render(layer, 0, 6);
+    const auto parent = layer ? render(true, 6, 0) : child;
+    const auto combined = layer ? render(true, 6, 6) : child;
+    const float gain = std::pow(10.0f, 6.0f / 20.0f);
+    float peak = 0;
+    for (size_t i = 0; i < neutral.size(); ++i) {
+      peak = std::max(peak, std::fabs(neutral[i]));
+      CHECK(child[i] == doctest::Approx(neutral[i] * gain).epsilon(0.001).scale(1));
+      CHECK(parent[i] == doctest::Approx(neutral[i] * gain).epsilon(0.001).scale(1));
+      CHECK(combined[i] == doctest::Approx(neutral[i] * gain * (layer ? gain : 1)).epsilon(0.001).scale(1));
+    }
+    CHECK(peak > 0.01f);
+  }
+}
 
 TEST_CASE("Layer forwards modulator kill and retrigger once to its active children") {
   LayerPlayback e;
@@ -684,6 +712,7 @@ TEST_CASE("Layer project and preset preserve slot references") {
   saved->chipSetup.ay.clock = 1773400;
   calculateLinearPitchTable12TET(saved.get());
   getInstrumentFunctions(InstrumentType::Layer).init(&saved->instruments[4]);
+  saved->instruments[4].amp = 12;
   auto& entries = saved->instruments[4].chip.layer.entries;
   entries[0] = {2, 0x00, 0x20};
   entries[1] = {7, 0x80, 0x80};
@@ -692,6 +721,7 @@ TEST_CASE("Layer project and preset preserve slot references") {
   REQUIRE(instrumentSave(saved.get(), preset, 4) == 0);
   REQUIRE(instrumentLoad(loaded.get(), preset, 9) == 0);
   CHECK(loaded->instruments[9].type == InstrumentType::Layer);
+  CHECK(loaded->instruments[9].amp == 12);
   for (int i = 0; i < INSTRUMENT_LAYER_COUNT; ++i) {
     CHECK(loaded->instruments[9].chip.layer.entries[i].instrument == entries[i].instrument);
     CHECK(loaded->instruments[9].chip.layer.entries[i].transpose == entries[i].transpose);
@@ -703,6 +733,7 @@ TEST_CASE("Layer project and preset preserve slot references") {
   REQUIRE(projectLoad(loaded.get(), song) == 0);
   CHECK(projectFileVersion == 13);
   CHECK(loaded->instruments[4].type == InstrumentType::Layer);
+  CHECK(loaded->instruments[4].amp == 12);
   for (int i = 0; i < INSTRUMENT_LAYER_COUNT; ++i) {
     CHECK(loaded->instruments[4].chip.layer.entries[i].instrument == entries[i].instrument);
     CHECK(loaded->instruments[4].chip.layer.entries[i].transpose == entries[i].transpose);

@@ -872,6 +872,11 @@ int instrumentLoadData(FILE* file, Instrument* instrument, Project* p) {
       sscanf(line, "- Volume: %hhu", &instrument->volume);
     } else if (strncmp(line, "- Pan: ", 7) == 0) {
       sscanf(line, "- Pan: %hhu", &instrument->pan);
+    } else if (strncmp(line, "- Amp: ", 7) == 0) {
+      unsigned value;
+      char extra;
+      if (sscanf(line + 7, "%u %c", &value, &extra) != 1 || value > 24) return 1;
+      instrument->amp = (uint8_t)value;
     } else if (strncmp(line, "- EQ: ", 6) == 0) {
       loadInstrumentEQLine(line, instrument);
     } else if (strncmp(line, "- Transpose: ", 13) == 0) {
@@ -1343,6 +1348,7 @@ int instrumentSaveData(FILE* file, int idx, Instrument* instrument) {
   fprintf(file, "- Table speed: %hhu\n", instrument->tableSpeed);
   fprintf(file, "- Volume: %hhu\n", instrument->volume);
   fprintf(file, "- Pan: %hhu\n", instrument->pan);
+  if (instrument->amp) fprintf(file, "- Amp: %u\n", instrument->amp);
   if (instrument->eq < PROJECT_EQ_BANKS) fprintf(file, "- EQ: %u\n", instrument->eq);
   fprintf(file, "- Transpose: %hhu\n", instrument->transposeEnabled);
 

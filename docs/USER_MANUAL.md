@@ -2262,6 +2262,14 @@ Use it to balance the 8 tracks, shape each track with Tilt EQ, and send audio to
 
 The mixer is track-based, not instrument-based. If a track changes instruments, its level, PAN, Tilt and sends remain attached to the track. Instruments also have their own `00-FF` **Vol** and **Pan** in the top row of the Instrument screen. Instrument PAN is applied first, then track PAN. Both preserve an existing stereo image at centre; they progressively attenuate the opposite side when moved left or right.
 
+**AMP** in the Instrument header adds clean gain from `00` to `24` dB before
+track inserts and shared effects. `00` is unity and preserves the level of
+existing projects and instruments. AMP is saved with the instrument and is
+independent of its VOL and the track level. A Layer's AMP applies to its
+children in addition to each child's own AMP; MIDI Out has no audio AMP.
+Boosts can overload inserts or the master, so check the mixer and reduce levels
+as needed. Use inserts when saturation or other coloration is desired.
+
 Tilt EQ processes the combined sound of all chord voices and Layer children on a
 track once, before the track's instrument EQ and inserts. This also applies to its
 low-setting overdrive; it is not applied separately to each note.

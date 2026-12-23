@@ -1328,6 +1328,22 @@ static PlaybackTrackState* voiceOwnerState(ChipNomadState* state, int owner) {
   return &state->playbackState.layerTracks[index / INSTRUMENT_LAYER_COUNT][index % INSTRUMENT_LAYER_COUNT];
 }
 
+static float instrumentAmpGain(const Instrument& instrument) {
+  return instrument.amp ? powf(10.0f, std::min<int>(instrument.amp, 24) / 20.0f) : 1.0f;
+}
+
+static float voiceOwnerAmpGain(ChipNomadState* state, int owner, int instrumentIndex) {
+  float gain = instrumentIndex >= 0 && instrumentIndex < PROJECT_MAX_INSTRUMENTS
+    ? instrumentAmpGain(state->audioProject.instruments[instrumentIndex]) : 1.0f;
+  if (owner >= PROJECT_MAX_TRACKS) {
+    const int parent = state->playbackState.tracks[voiceOwnerTrack(owner)].note.instrument;
+    if (parent < PROJECT_MAX_INSTRUMENTS &&
+        state->audioProject.instruments[parent].type == InstrumentType::Layer)
+      gain *= instrumentAmpGain(state->audioProject.instruments[parent]);
+  }
+  return gain;
+}
+
 static int voiceOwnerLimit(const ChipNomadState* state) {
   return state->voiceOwnerCount;
 }
@@ -2727,7 +2743,8 @@ static void renderChipTracks(ChipNomadState* state, int frames) {
     if (!chip) continue;
     float* rendered = state->mixBuffer;
     chip->render(rendered, frames);
-    float gain = state->audioProject.trackVolume[chipIdx] / 100.0f * state->audioProject.instruments[instrumentIdx].volume / 255.0f;
+    float gain = state->audioProject.trackVolume[chipIdx] / 100.0f * state->audioProject.instruments[instrumentIdx].volume / 255.0f *
+      voiceOwnerAmpGain(state, chipIdx, instrumentIdx);
     int instrumentPan = effectivePan(state, chipIdx, true);
     int trackPan = effectivePan(state, chipIdx, false);
     TrackPanMix pan = makeTrackPanMix(state, instrumentPan, trackPan);
@@ -2751,7 +2768,8 @@ static void renderChipTracks(ChipNomadState* state, int frames) {
     captureVoiceMonitor(state, owner, rendered, frames, 2, 1.0f);
     captureVoiceMonitor(state, physicalTrack, rendered, frames, 2, 1.0f);
     float gain = state->audioProject.trackVolume[physicalTrack] / 100.0f *
-      state->audioProject.instruments[track->note.instrument].volume / 255.0f * track->note.volume1 / 255.0f;
+      state->audioProject.instruments[track->note.instrument].volume / 255.0f * track->note.volume1 / 255.0f *
+      voiceOwnerAmpGain(state, owner, track->note.instrument);
     TrackPanMix pan = makeVoiceOwnerPanMix(state, owner);
     for (int i = 0; i < frames; ++i) {
       mixTrackFrame(state, physicalTrack,
@@ -2780,7 +2798,8 @@ static void renderMonoVoiceTracks(ChipNomadState* state, Voice* const voices[][C
       captureVoiceMonitor(state, owner, rendered, frames, owner >= PROJECT_MAX_TRACKS ? 2 : 1, voice->envelopeLevel());
       if (owner >= PROJECT_MAX_TRACKS)
         captureVoiceMonitor(state, trackIdx, rendered, frames, 2, voice->envelopeLevel());
-      float trackGain = state->audioProject.trackVolume[trackIdx] / 100.0f;
+      float trackGain = state->audioProject.trackVolume[trackIdx] / 100.0f *
+        voiceOwnerAmpGain(state, owner, voiceTrack->note.instrument);
       TrackPanMix pan = makeVoiceOwnerPanMix(state, owner);
       for (int i = 0; i < frames; ++i) {
         float left = rendered[owner >= PROJECT_MAX_TRACKS ? i * 2 : i] * 0.25f * trackGain;
@@ -2807,7 +2826,8 @@ static void renderStereoVoiceTracks(ChipNomadState* state, Voice* const voices[]
       captureVoiceMonitor(state, owner, rendered, frames, 2, voice->envelopeLevel());
       if (owner >= PROJECT_MAX_TRACKS)
         captureVoiceMonitor(state, trackIdx, rendered, frames, 2, voice->envelopeLevel());
-      float gain = state->audioProject.trackVolume[trackIdx] / 100.0f;
+      float gain = state->audioProject.trackVolume[trackIdx] / 100.0f *
+        voiceOwnerAmpGain(state, owner, voiceTrack->note.instrument);
       TrackPanMix pan = makeVoiceOwnerPanMix(state, owner);
       for (int i = 0; i < frames; ++i) {
         mixTrackFrame(state, trackIdx,
@@ -2964,7 +2984,7 @@ static void processClapInstrument(ChipNomadState* state, int owner, int instrume
   if (owner >= PROJECT_MAX_TRACKS)
     captureVoiceMonitor(state, trackIndex, rendered, frames, 2, 1.0f);
   float gain = state->audioProject.trackVolume[trackIndex] / 100.0f *
-    instrument.volume / 255.0f;
+    instrument.volume / 255.0f * voiceOwnerAmpGain(state, owner, instrumentIndex);
   if (owner >= PROJECT_MAX_TRACKS) gain *= track->note.volume1 / 255.0f;
   const TrackPanMix pan = makeVoiceOwnerPanMix(state, owner);
   for (int i = 0; i < frames; ++i)
@@ -3239,7 +3259,8 @@ int chipnomadRender(ChipNomadState* state, float* buffer, int samples, const flo
       processLayerVoiceEQ(state, t, 0, rendered, frames);
       captureVoiceMonitor(state,t,rendered,frames,2,part->envelopeLevel());
       if(t>=PROJECT_MAX_TRACKS)captureVoiceMonitor(state,physicalTrack,rendered,frames,2,part->envelopeLevel());
-      float gain=state->audioProject.trackVolume[physicalTrack]/100.f*.25f;
+      float gain=state->audioProject.trackVolume[physicalTrack]/100.f*.25f *
+        voiceOwnerAmpGain(state, t, instrument);
       TrackPanMix pan = makeVoiceOwnerPanMix(state, t);
       for(int i=0;i<frames;++i) {
         mixTrackFrame(state,physicalTrack,rendered[i*2]*gain,rendered[i*2+1]*gain,i,pan,t);

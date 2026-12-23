@@ -332,8 +332,11 @@ static void setInstrumentType(InstrumentType newType, const char* clapPluginId =
   const int adjustedModulations = instrumentTransferModulations(&previous, instrument);
   if (adjustedModulations)
     screenMessage(MESSAGE_TIME, "%d modulation target(s) adjusted", adjustedModulations);
-  // The EQ stays when trying another sound source; clearing the type resets it.
-  if (newType != InstrumentType::none) instrument->eq = savedEQ;
+  // Shared sound controls stay when trying another source; clearing resets them.
+  if (newType != InstrumentType::none) {
+    instrument->eq = savedEQ;
+    instrument->amp = previous.amp;
+  }
   if (preserveEnvelope && !isSimpleChip(newType)) {
     InstrumentVoicePostSettings* post = voicePostSettings(instrument, newType);
     if (post) {
@@ -829,7 +832,7 @@ int instrumentCommonColumnCount(int row) {
   } else if (row == 1) {
     return 15; // Instrument name
   } else if (row == 2) {
-    return instrumentHasEQ() ? 5 : 4; // Transpose, table speed, volume, pan, EQ bank
+    return instrumentHasEQ() ? 6 : 4; // Transpose, table speed, volume, pan, EQ, amp
   }
   return 1; // Default value
 }
@@ -851,6 +854,7 @@ void instrumentCommonDrawStatic(void) {
   gfxPrint(28, 3, "PAN");
   gfxPrint(28, 4, "VOL");
   if (instrumentHasEQ()) gfxPrint(28, 5, "EQ");
+  if (instrumentHasEQ()) gfxPrint(14, 5, "AMP");
 }
 
 void instrumentCommonDrawCursor(int col, int row) {
@@ -878,6 +882,8 @@ void instrumentCommonDrawCursor(int col, int row) {
     gfxCursor(32, 3, 2);
   } else if (row == 2 && col == 4) {
     gfxCursor(32, 5, 2);
+  } else if (row == 2 && col == 5) {
+    gfxCursor(18, 5, 2);
   }
 }
 
@@ -886,7 +892,7 @@ void instrumentCommonDrawField(int col, int row, CellState state) {
   // The selected field's label lights up with its value.
   static const struct { int row, col, x, y; const char* text; } labels[] = {
     {0, 0, 0, 2, "Type"}, {2, 0, 0, 4, "Transp."}, {2, 1, 14, 4, "TIC"}, {2, 2, 28, 4, "VOL"}, {2, 3, 28, 3, "PAN"},
-    {2, 4, 28, 5, "EQ"}};
+    {2, 4, 28, 5, "EQ"}, {2, 5, 14, 5, "AMP"}};
   for (const auto& label : labels)
     if (label.row == row && label.col == col) fieldDrawLabel(label.x, label.y, label.text, state);
   if (row == 1) fieldDrawLabel(0, 3, "Name", state);
@@ -922,6 +928,8 @@ void instrumentCommonDrawField(int col, int row, CellState state) {
     gfxPrint(32, 3, byteToHex(chipnomadState->project.instruments[cInstrument].pan));
   } else if (row == 2 && col == 4) {
     gfxPrint(32, 5, byteToHexOrEmpty(chipnomadState->project.instruments[cInstrument].eq));
+  } else if (row == 2 && col == 5) {
+    gfxPrintf(18, 5, "%02u", (unsigned)instrument.amp);
   }
 }
 
@@ -1244,6 +1252,8 @@ int instrumentCommonOnEdit(int col, int row, enum CellEditAction action) {
     } else handled = edit8noLast(action, &chipnomadState->project.instruments[cInstrument].pan, 16, 0, 255);
   } else if (row == 2 && col == 4) {
     handled = editEQBank(action, &chipnomadState->project.instruments[cInstrument].eq);
+  } else if (row == 2 && col == 5) {
+    handled = edit8noLast(action, &chipnomadState->project.instruments[cInstrument].amp, 6, 0, 24);
   }
 
   if (handled) projectModified = 1;
@@ -1277,6 +1287,7 @@ static int headerFields(HeaderField* fields) {
     const int x[] = {3, 12, 22, 31}, width[] = {3, 2, 2, 2};
     for (int col = 0; col < 4; ++col) add(1, col, x[col], 3, width[col]);
     if (instrumentHasEQ()) add(1, 4, 31, 4, 2);
+    if (instrumentHasEQ()) add(1, 5, 18, 5, 2);
     return count;
   }
   for (int col = 0; col < PROJECT_INSTRUMENT_NAME_LENGTH; ++col) add(1, col, 8 + col, 3, 1);
@@ -1285,6 +1296,7 @@ static int headerFields(HeaderField* fields) {
   add(2, 2, 32, 4, 2);
   add(2, 3, 32, 3, 2);
   if (instrumentHasEQ()) add(2, 4, 32, 5, 2);
+  if (instrumentHasEQ()) add(2, 5, 18, 5, 2);
   return count;
 }
 

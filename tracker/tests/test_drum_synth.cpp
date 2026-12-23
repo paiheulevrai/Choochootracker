@@ -166,6 +166,7 @@ TEST_CASE("DrumSynth CNI round trip preserves engine macros and filter") {
   projectInit(&saved); projectInit(&loaded);
   Instrument* instrument = &saved.instruments[0];
   getInstrumentFunctions(InstrumentType::DrumSynth).init(instrument);
+  instrument->amp = 15;
   std::strcpy(instrument->name, "Copper Cowbell");
   InstrumentDrumSynth* d = &instrument->chip.drumSynth;
   d->engine = DrumSynthEngine::cowbell; d->decay = 91; d->tone = 44; d->sweep = 201;
@@ -178,6 +179,7 @@ TEST_CASE("DrumSynth CNI round trip preserves engine macros and filter") {
   std::remove(path);
   const InstrumentDrumSynth& restored = loaded.instruments[0].chip.drumSynth;
   CHECK(loaded.instruments[0].type == InstrumentType::DrumSynth);
+  CHECK(loaded.instruments[0].amp == 15);
   CHECK(std::strcmp(loaded.instruments[0].name, "Copper Cowbell") == 0);
   CHECK(restored.engine == DrumSynthEngine::cowbell);
   CHECK(restored.decay == 91); CHECK(restored.tone == 44); CHECK(restored.sweep == 201);
@@ -186,6 +188,37 @@ TEST_CASE("DrumSynth CNI round trip preserves engine macros and filter") {
   CHECK(restored.filterSlope24dB == 1); CHECK(restored.filterCutoffHz == 4321);
   CHECK(restored.filterResonance == 111);
   CHECK(restored.filterColor == 209);
+}
+
+TEST_CASE("Instrument AMP raises Bogie output without changing its waveform") {
+  auto render = [](uint8_t amp) {
+    std::unique_ptr<ChipNomadState, decltype(&chipnomadDestroy)> state{chipnomadCreate(), chipnomadDestroy};
+    REQUIRE(state);
+    auto& p = state->project;
+    p.chipsCount = p.tracksCount = 1;
+    p.tickRate = 50;
+    p.linearPitch = 1;
+    p.chipSetup.ay.clock = 1773400;
+    p.trackVolume[0] = 100;
+    calculateLinearPitchTable12TET(&p);
+    getInstrumentFunctions(InstrumentType::DrumSynth).init(&p.instruments[0]);
+    p.instruments[0].amp = amp;
+    chipnomadInitChips(state.get(), 48000, nullptr);
+    REQUIRE(chipnomadReserveRenderBuffers(state.get(), 2048) == 0);
+    REQUIRE(chipnomadQueuePlaybackPreviewNote(state.get(), 0, 45, 0));
+    std::vector<float> output(4096);
+    REQUIRE(chipnomadRender(state.get(), output.data(), 2048) == 2048);
+    return output;
+  };
+  const auto neutral = render(0);
+  const auto boosted = render(15);
+  const float gain = std::pow(10.0f, 15.0f / 20.0f);
+  float peak = 0;
+  for (size_t i = 0; i < neutral.size(); ++i) {
+    peak = std::max(peak, std::fabs(neutral[i]));
+    CHECK(boosted[i] == doctest::Approx(neutral[i] * gain).epsilon(0.001).scale(1));
+  }
+  CHECK(peak > 0.01f);
 }
 
 TEST_CASE("DrumSynth clap Slaps maps the full control range to one through eight hands") {

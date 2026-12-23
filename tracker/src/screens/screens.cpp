@@ -759,6 +759,13 @@ static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
     if (targetRow) *targetRow = PROJECT_MAX_TRACKS;
     return 1;
   }
+  if (currentScreen == &screenInstrument && row == 5 && col >= 14 && col <= 20 &&
+      chipnomadState->project.instruments[cInstrument].type != InstrumentType::none &&
+      chipnomadState->project.instruments[cInstrument].type != InstrumentType::Midi) {
+    if (targetCol) *targetCol = 5;
+    if (targetRow) *targetRow = chipnomadState->project.instruments[cInstrument].type == InstrumentType::Monk ? 1 : 2;
+    return 1;
+  }
   if (currentScreen == &screenInstrument &&
       chipnomadState->project.instruments[cInstrument].type == InstrumentType::SoundFont && row >= 5) {
     if ((row != 6 && row != 7) || col < 0 || col > 31 || (row == 7 && col == 27)) return 0;
@@ -963,7 +970,7 @@ static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
     InstrumentType type = chipnomadState->project.instruments[cInstrument].type;
     // PAN sits on the Name line and EQ below VOL; all are in common row 2.
     if (type != InstrumentType::none && type != InstrumentType::Monk && col >= 28 && col <= 33 &&
-        (row == 3 || (row == 5 && touchScreenData->getColumnCount(2) == 5))) {
+        (row == 3 || (row == 5 && touchScreenData->getColumnCount(2) >= 5))) {
       if (targetCol) *targetCol = row == 3 ? 3 : 4;
       if (targetRow) *targetRow = 2;
       return 1;
