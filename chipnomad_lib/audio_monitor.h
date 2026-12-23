@@ -32,6 +32,7 @@ class AudioMonitor {
   void finishChunk(const float* stereo, int frames, int sampleRate);
   void publish();
   bool receive(AudioMonitorSnapshot& result);
+  unsigned int consumeTrackOverloads();
 
  private:
   float* scratch_ = nullptr;
@@ -50,6 +51,7 @@ class AudioMonitor {
     std::atomic<int> state{0}; // free, published, owned
   } slots_[3];
   std::atomic<int> published_{-1};
+  std::atomic<unsigned int> trackOverloads_{0};
   std::atomic<bool> enabled_{true};
   std::atomic<bool> resetRequested_{false};
 };

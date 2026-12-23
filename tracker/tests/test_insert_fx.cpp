@@ -67,6 +67,31 @@ void write(const char* path, const std::string& text) {
   f << text;
 }
 }  // namespace
+TEST_CASE("Track overload display holds post-insert peaks until monitoring resets") {
+  auto* previous = chipnomadState;
+  const bool previousMonitorActive = monitorDisplayActive();
+  chipnomadState = chipnomadCreate();
+  monitorDisplayInit();
+  monitorDisplaySetActive(true);
+  float silent[2]{};
+  auto* monitor = chipnomadState->audioMonitor;
+  monitor->beginRender(); monitor->beginChunk(1);
+  monitor->add(1, 0, 1.1f);
+  monitor->finishChunk(silent, 1, 48000); monitor->publish();
+  monitorDisplayUpdate();
+  CHECK(monitorDisplayTrackOverloaded(1));
+  CHECK_FALSE(monitorDisplayTrackOverloaded(0));
+  monitor->beginRender(); monitor->beginChunk(1);
+  monitor->finishChunk(silent, 1, 48000); monitor->publish();
+  monitorDisplayUpdate();
+  CHECK(monitorDisplayTrackOverloaded(1));
+  monitorDisplaySetActive(false);
+  CHECK_FALSE(monitorDisplayTrackOverloaded(1));
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  monitorDisplaySetActive(previousMonitorActive);
+}
+
 TEST_CASE("Insert FX draws independent track and master dynamics meters") {
   auto* previous = chipnomadState;
   const auto* previousScreen = currentScreen;

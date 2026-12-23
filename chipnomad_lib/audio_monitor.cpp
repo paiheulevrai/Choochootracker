@@ -10,7 +10,10 @@ AudioMonitor::~AudioMonitor() { free(scratch_); }
 
 void AudioMonitor::setEnabled(bool enabled) {
   const bool wasEnabled = enabled_.exchange(enabled, std::memory_order_acq_rel);
-  if (enabled && !wasEnabled) resetRequested_.store(true, std::memory_order_release);
+  if (enabled && !wasEnabled) {
+    trackOverloads_.store(0, std::memory_order_release);
+    resetRequested_.store(true, std::memory_order_release);
+  }
 }
 
 bool AudioMonitor::reserve(int frames) {
@@ -90,6 +93,15 @@ void AudioMonitor::finishChunk(const float* stereo, int frames, int sampleRate) 
     }
     decimation_ = (decimation_ + 1) % stride;
   }
+  unsigned int overloads = 0;
+  for (int track = 0; track < PROJECT_MAX_TRACKS; ++track)
+    if (peaks_[track][0] >= 1.0f || peaks_[track][1] >= 1.0f)
+      overloads |= 1u << track;
+  if (overloads) trackOverloads_.fetch_or(overloads, std::memory_order_relaxed);
+}
+
+unsigned int AudioMonitor::consumeTrackOverloads() {
+  return trackOverloads_.exchange(0, std::memory_order_acq_rel);
 }
 
 void AudioMonitor::publish() {

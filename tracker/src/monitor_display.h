@@ -9,6 +9,7 @@ const float* monitorDisplayTrackSamples(int track);
 const float* monitorDisplayMixSamples(void);
 const float (*monitorDisplayMixStereoSamples(void))[2];
 float monitorDisplayTrackPeak(int track, int channel);
+bool monitorDisplayTrackOverloaded(int track);
 float monitorDisplayMasterPeak(int channel);
 struct InsertMeter;
 const InsertMeter* monitorDisplayInsertMeter(int track, int slot);

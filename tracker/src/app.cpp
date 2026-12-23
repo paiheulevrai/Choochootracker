@@ -288,8 +288,7 @@ static void drawPlaybackCounter(const PlaybackStatus* status) {
 static bool monitorNeeded(void) {
   if ((currentScreen == &screenMixer && screenMixerGetPage() == 0) ||
       currentScreen == &screenInstrumentEQ || currentScreen == &screenInsertFX ||
-      (currentScreen == &screenInstrument && cInstrument >= 0 && cInstrument < PROJECT_MAX_INSTRUMENTS &&
-       chipnomadState->project.instruments[cInstrument].type == InstrumentType::AudioIn) ||
+      currentScreen == &screenInstrument ||
       screenScopeRows(currentScreen) != 0) return true;
   for (int track = 0; track < chipnomadState->project.tracksCount; ++track)
     if (appSettings.trackVisuals[track].mode == TrackVisualMode::audio) return true;

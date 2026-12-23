@@ -2270,6 +2270,11 @@ children in addition to each child's own AMP; MIDI Out has no audio AMP.
 Boosts can overload inserts or the master, so check the mixer and reduce levels
 as needed. Use inserts when saturation or other coloration is desired.
 
+The Instrument header also shows the selected track (`T1`, `T2`, etc.) with a
+post-insert level meter. `CLIP` holds for one second when that track reaches
+0 dBFS; this indicates potential overload, not necessarily audible clipping
+in the floating-point mix. It measures the whole track, not just the instrument.
+
 Tilt EQ processes the combined sound of all chord voices and Layer children on a
 track once, before the track's instrument EQ and inserts. This also applies to its
 low-setting overdrive; it is not applied separately to each note.

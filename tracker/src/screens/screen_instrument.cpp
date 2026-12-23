@@ -797,6 +797,14 @@ static void drawLiveValues(void) {
 }
 
 static void draw(void) {
+  if (!charEditIsOpen()) {
+    const int track = *pSongTrack;
+    gfxSetFgColor(appSettings.colorScheme.textLabel);
+    gfxPrintf(14, 0, "T%d", track + 1);
+    monitorDisplayDrawTrackHorizontalMeter(track, 16, 0, 13);
+    gfxSetFgColor(appSettings.colorScheme.warning);
+    gfxPrint(29, 0, monitorDisplayTrackOverloaded(track) ? "CLIP" : "    ");
+  }
   drawLiveValues();
   if (chipnomadState->project.instruments[cInstrument].type==InstrumentType::SoundFont) {
     auto& d=screenInstrumentSoundFont;

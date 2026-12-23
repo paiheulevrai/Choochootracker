@@ -72,6 +72,23 @@ TEST_CASE("Audio monitor history is independent of render chunk boundaries") {
   CHECK(split.reserve(8192));
 }
 
+TEST_CASE("Track overloads survive overwritten snapshots until consumed") {
+  AudioMonitor monitor;
+  float silent[2]{};
+  monitor.beginRender(); monitor.beginChunk(1);
+  monitor.add(2, 0, -1.0f);
+  monitor.finishChunk(silent, 1, 48000); monitor.publish();
+  monitor.beginRender(); monitor.beginChunk(1);
+  monitor.finishChunk(silent, 1, 48000); monitor.publish();
+  CHECK(monitor.consumeTrackOverloads() == (1u << 2));
+  CHECK(monitor.consumeTrackOverloads() == 0);
+  monitor.beginRender(); monitor.beginChunk(1);
+  monitor.add(1, 1, 1.1f);
+  monitor.finishChunk(silent, 1, 48000);
+  monitor.setEnabled(false); monitor.setEnabled(true);
+  CHECK(monitor.consumeTrackOverloads() == 0);
+}
+
 TEST_CASE("Audio monitor publishes independent insert meters and resets their peaks") {
   AudioMonitor monitor;
   AudioMonitorSnapshot snapshot;
