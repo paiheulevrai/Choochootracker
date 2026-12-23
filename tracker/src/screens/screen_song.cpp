@@ -429,7 +429,14 @@ static int editCell(int col, int row, CellEditAction action) {
   } else if (action == CellEditAction::shallowClone) {
     int current = chipnomadState->project.song[row][col];
     if (current != EMPTY_VALUE_16) {
-      int cloned = viewModeCloneToNext(&chipnomadState->project, current, col);
+      int cloned;
+      if (project.viewMode == ViewMode::simplified || canonicalSimplifiedActive) {
+        cloned = nextSongValue(current);
+        if (cloned != EMPTY_VALUE_16 && !viewModeCloneTo(&project, current, cloned))
+          cloned = EMPTY_VALUE_16;
+      } else {
+        cloned = viewModeCloneToNext(&project, current, col);
+      }
       if (cloned != EMPTY_VALUE_16) {
         chipnomadState->project.song[row][col] = cloned;
         lastChainValue = cloned;

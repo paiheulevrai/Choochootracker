@@ -55,19 +55,15 @@ PatternCopyResult patternCopyIndependent(Project* p, int srcIdx, int dstIdx, int
   return PatternCopyResult::success;
 }
 
-// Clone a pattern to the next empty slot. Returns the new pattern index, or
-// EMPTY_VALUE_16 if no empty slot is available.
-static int clonePatternToNext(Project* p, int srcIdx, int track) {
-  if (srcIdx < 0 || srcIdx >= PROJECT_MAX_PATTERNS) return EMPTY_VALUE_16;
-  if (patternIsEmpty(p, srcIdx)) return EMPTY_VALUE_16;
-  int dst = findEmptyPatternForTrack(p, track);
-  if (dst == EMPTY_VALUE_16) return EMPTY_VALUE_16;
-  if (!editHistoryCapture(p, EditObject::pattern, dst)) return EMPTY_VALUE_16;
-  p->patterns[dst] = p->patterns[srcIdx];
+static int clonePattern(Project* p, int srcIdx, int dstIdx) {
+  if (srcIdx < 0 || srcIdx >= PROJECT_MAX_PATTERNS ||
+      dstIdx < 0 || dstIdx >= PROJECT_MAX_PATTERNS || patternIsEmpty(p, srcIdx)) return 0;
+  if (!editHistoryCapture(p, EditObject::pattern, dstIdx)) return 0;
+  p->patterns[dstIdx] = p->patterns[srcIdx];
   // The clone does NOT inherit the original's chain mapping (it's a new
   // independent pattern). Pattern-to-chain map stays EMPTY_VALUE_16.
-  p->patternToChainMap[dst] = EMPTY_VALUE_16;
-  return dst;
+  p->patternToChainMap[dstIdx] = EMPTY_VALUE_16;
+  return 1;
 }
 
 // Deep-clone a pattern: clone the pattern AND each phrase referenced by its
@@ -134,11 +130,16 @@ static int deepClonePattern(Project* p, int patternIdx, int track) {
 // ── ViewMode-aware clone wrappers ────────────────────────────────────────────
 
 int viewModeCloneToNext(Project* p, int srcIdx, int track) {
-  if (p->viewMode == ViewMode::simplified) {
-    return clonePatternToNext(p, srcIdx, track);
-  }
-  int dst = findEmptyChainForTrack(p, track);
-  return dst != EMPTY_VALUE_16 && cloneChain(srcIdx, dst) ? dst : EMPTY_VALUE_16;
+  int dst = p->viewMode == ViewMode::simplified ? findEmptyPatternForTrack(p, track) :
+    findEmptyChainForTrack(p, track);
+  return dst != EMPTY_VALUE_16 && viewModeCloneTo(p, srcIdx, dst) ? dst : EMPTY_VALUE_16;
+}
+
+int viewModeCloneTo(Project* p, int srcIdx, int dstIdx) {
+  if (p->viewMode == ViewMode::simplified) return clonePattern(p, srcIdx, dstIdx);
+  if (srcIdx < 0 || srcIdx >= PROJECT_MAX_CHAINS ||
+      dstIdx < 0 || dstIdx >= PROJECT_MAX_CHAINS) return 0;
+  return cloneChain(srcIdx, dstIdx);
 }
 
 int viewModeDeepClone(Project* p, int srcIdx, int track) {

@@ -673,6 +673,55 @@ int main(int argc,char** argv){
     puts("PASS: B stays in Project and Settings; Shift navigation still works.");
     return 0;
   }
+  if(argc==3 && !strcmp(argv[2],"--song-clone-only")) {
+    screensInitAll(); waveformDisplayInit(); monitorDisplayInit();
+    require(audioManager.start(48000, 256) == 0, "Song clone audio fixture");
+    audioPause(1);
+    for (int mode = 0; mode < 3; ++mode) {
+      projectFree(&chipnomadState->project); projectInitAY(&chipnomadState->project);
+      auto& p = chipnomadState->project;
+      canonicalSimplifiedActive = mode == 1;
+      p.viewMode = mode == 2 ? ViewMode::simplified : ViewMode::classic;
+      p.song[0][1] = 3;
+      if (mode == 2) {
+        p.patterns[3].bars[0].phrase = 5;
+        p.patterns[5].bars[7].transpose = 1;
+        p.patternToChainMap[6] = 12;
+        p.chainToPatternMap[13] = 7;
+      } else {
+        p.chains[3].rows[0].phrase = 5;
+        p.chains[5].rows[7].transpose = 1;
+        p.chainToPatternMap[6] = 12;
+        p.patternToChainMap[13] = 7;
+      }
+      p.song[1][1] = 4;
+      screenSong.init(); *pSongTrack = 1;
+      chipnomadInitChips(chipnomadState, 48000, nullptr);
+      screenSetup(&screenSong, 0); appDraw();
+      editHistoryClear();
+      appChord(keyShift, keyOpt);
+      appChord(keyShift, keyEdit);
+      const int expected = mode == 0 ? 0x20 : 8;
+      require(p.song[0][1] == expected, "clone uses the correct next available ID");
+      require(mode == 2 ? p.patterns[expected].bars[0].phrase == 5 :
+        p.chains[expected].rows[0].phrase == 5, "shallow clone preserves source content");
+      require(editHistoryUndo() && p.song[0][1] == 3, "clone undo restores the original ID");
+      require(editHistoryRedo() && p.song[0][1] == expected, "clone redo restores the cloned ID");
+      if (mode == 0) continue;
+      p.song[0][1] = PROJECT_MAX_CHAINS - 1;
+      if (mode == 2) p.patterns[PROJECT_MAX_PATTERNS - 1].bars[0].phrase = 5;
+      else p.chains[PROJECT_MAX_CHAINS - 1].rows[0].phrase = 5;
+      appChord(keyShift, keyOpt);
+      appChord(keyShift, keyEdit);
+      require(p.song[0][1] == PROJECT_MAX_CHAINS - 1,
+        "clone at the last ID does not wrap or overwrite an earlier slot");
+    }
+    canonicalSimplifiedActive = false;
+    editHistoryClear(); audioManager.stop(); chipnomadDestroy(chipnomadState); chipnomadState = nullptr;
+    gfxCleanup(); SDL_Quit();
+    printf("Classic and Simplified Song clone numbering passed\n");
+    return 0;
+  }
   if(argc==3 && !strcmp(argv[2],"--song-creation-only")) {
     screensInitAll(); waveformDisplayInit(); monitorDisplayInit();
     require(audioManager.start(48000, 256) == 0, "Song creation audio fixture");
