@@ -16,8 +16,8 @@ int held = 0;
 const int homeY[] = {2, 3, 6, 7, 9, 10, 11, 12, 14, 15};
 const int homeParameters[][2] = {{monkVowel, -1}, {monkVoice, monkBreath},
   {monkGlide, monkVibrato}, {monkVibRate, -1}, {monkUnison, monkDetune}, {monkSpread, -1}};
-// TR, TIC, VOL and PAN on y3, then the EQ bank below PAN.
-const int commonX[] = {3, 12, 22, 31, 31};
+// TR, TIC, AMP, VOL and PAN on y3, then the EQ bank below PAN.
+const int commonX[] = {3, 11, 25, 32, 31, 18};
 void returnHome() { screenSetup(&screenInstrument, cInstrument); }
 void chooseBank(int value) {
   if (value >= monkBankUser && value <= monkBankAll) { current().chip.monk.factory = value; projectModified = 1; }
@@ -33,21 +33,21 @@ int homeColumns(int row) {
   return row == 0 ? 3 : row == 1 ? instrumentCommonColumnCount(2) : row == 3 ? 2 :
     row >= 4 && homeParameters[row - 4][1] >= 0 ? 2 : 1;
 }
-int homeX(int col, int row) { return row == 1 ? (col == 5 ? 18 : commonX[col]) : row == 3 && col ? 29 : row < 4 ? 8 : kColumnValueX[col]; }
+int homeX(int col, int row) { return row == 1 ? commonX[col] : row == 3 && col ? 29 : row < 4 ? 8 : kColumnValueX[col]; }
 // The page's names for controls whose full names are longer than the
 // seven characters a name may take on the page.
 const char* homeName(int parameter) {
   return parameter == monkVibrato ? "Vibrato" : parameter == monkVibRate ? "VibRate" : monkControls[parameter].name;
 }
 int homeWidth(int col, int row) { return row == 1 ? (col ? 2 : 3) : row == 2 ? 7 : row == 3 ? (col ? 4 : 19) : 2; }
-int homeFieldY(int col, int row) { return row == 1 && col >= 4 ? (col == 5 ? 5 : 4) : homeY[row]; }
+int homeFieldY(int col, int row) { return row == 1 && col == 4 ? 4 : homeY[row]; }
 void homeStatic() {
   gfxSetFgColor(appSettings.colorScheme.textTitles); gfxPrintf(0, 0, "INSTRUMENT %02X", cInstrument);
   gfxSetFgColor(appSettings.colorScheme.textLabel);
-  gfxPrint(0, 2, "Type"); gfxPrint(0, 3, "TR"); gfxPrint(8, 3, "TIC");
-  gfxPrint(18, 3, "VOL"); gfxPrint(27, 3, "PAN");
+  gfxPrint(0, 2, "Type"); gfxPrint(0, 3, "TR"); gfxPrint(7, 3, "TIC");
+  gfxPrint(21, 3, "VOL"); gfxPrint(28, 3, "PAN");
   if (homeColumns(1) > 4) gfxPrint(27, 4, "EQ");
-  if (homeColumns(1) > 5) gfxPrint(14, 5, "AMP");
+  if (homeColumns(1) > 5) gfxPrint(14, 3, "AMP");
   gfxPrint(0, homeY[2], "Bank"); gfxPrint(0, homeY[3], "Preset");
   for (int row = 4; row < 10; ++row) for (int col = 0; col < homeColumns(row); ++col)
     gfxPrint(kColumnNameX[col], homeY[row], homeName(homeParameters[row-4][col]));
@@ -73,10 +73,10 @@ void homeField(int col, int row, CellState state) {
   gfxClearRect(x, y, homeWidth(col, row), 1);
   const auto& m = current().chip.monk;
   // The selected field's label lights up with its value.
-  static const int headerX[] = {0, 8, 18, 27};
+  static const int headerX[] = {0, 7, 21, 28};
   static const char* const header[] = {"TR", "TIC", "VOL", "PAN"};
   if (row == 1 && col < 4) fieldDrawLabel(headerX[col], 3, header[col], state);
-  else if (row == 1) fieldDrawLabel(col == 5 ? 14 : 27, col == 5 ? 5 : 4, col == 5 ? "AMP" : "EQ", state);
+  else if (row == 1) fieldDrawLabel(col == 5 ? 14 : 27, col == 5 ? 3 : 4, col == 5 ? "AMP" : "EQ", state);
   else if (row == 2) fieldDrawLabel(0, y, "Bank", state);
   else if (row == 3 && !col) fieldDrawLabel(0, y, "Preset", state);
   else if (row >= 4) fieldDrawLabel(kColumnNameX[col], y, homeName(homeParameters[row-4][col]), state);
@@ -243,11 +243,14 @@ bool instrumentMonkTouchCell(int col, int row, int* targetCol, int* targetRow) {
     }
     return false;
   }
+  if (row == 4 && col >= 27 && col <= 32) {
+    *targetCol = 4; *targetRow = 1; return true;
+  }
   for (int field = 1; field < 10; ++field) if (row == homeY[field]) {
     int column = 0;
     if (field == 1) {
-      if (col < 0 || col > 32) return false;
-      column = col >= 27 ? 3 : col >= 18 ? 2 : col >= 8 ? 1 : 0;
+      if (col < 0 || col > 33) return false;
+      column = col >= 28 ? 3 : col >= 21 ? 2 : col >= 14 ? 5 : col >= 7 ? 1 : 0;
     } else if (field == 2) {
       if (col < 8 || col > 14) return false;
     } else if (field == 3) {

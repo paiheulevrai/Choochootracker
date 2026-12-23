@@ -862,7 +862,7 @@ void instrumentCommonDrawStatic(void) {
   gfxPrint(28, 3, "PAN");
   gfxPrint(28, 4, "VOL");
   if (instrumentHasEQ()) gfxPrint(28, 5, "EQ");
-  if (instrumentHasEQ()) gfxPrint(14, 5, "AMP");
+  if (instrumentHasEQ()) gfxPrint(21, 4, "AMP");
 }
 
 void instrumentCommonDrawCursor(int col, int row) {
@@ -891,7 +891,7 @@ void instrumentCommonDrawCursor(int col, int row) {
   } else if (row == 2 && col == 4) {
     gfxCursor(32, 5, 2);
   } else if (row == 2 && col == 5) {
-    gfxCursor(18, 5, 2);
+    gfxCursor(25, 4, 2);
   }
 }
 
@@ -900,7 +900,7 @@ void instrumentCommonDrawField(int col, int row, CellState state) {
   // The selected field's label lights up with its value.
   static const struct { int row, col, x, y; const char* text; } labels[] = {
     {0, 0, 0, 2, "Type"}, {2, 0, 0, 4, "Transp."}, {2, 1, 14, 4, "TIC"}, {2, 2, 28, 4, "VOL"}, {2, 3, 28, 3, "PAN"},
-    {2, 4, 28, 5, "EQ"}, {2, 5, 14, 5, "AMP"}};
+    {2, 4, 28, 5, "EQ"}, {2, 5, 21, 4, "AMP"}};
   for (const auto& label : labels)
     if (label.row == row && label.col == col) fieldDrawLabel(label.x, label.y, label.text, state);
   if (row == 1) fieldDrawLabel(0, 3, "Name", state);
@@ -937,7 +937,7 @@ void instrumentCommonDrawField(int col, int row, CellState state) {
   } else if (row == 2 && col == 4) {
     gfxPrint(32, 5, byteToHexOrEmpty(chipnomadState->project.instruments[cInstrument].eq));
   } else if (row == 2 && col == 5) {
-    gfxPrintf(18, 5, "%02u", (unsigned)instrument.amp);
+    gfxPrintf(25, 4, "%02u", (unsigned)instrument.amp);
   }
 }
 
@@ -1291,11 +1291,11 @@ static int headerFields(HeaderField* fields) {
   add(0, 2, 29, 2, 4);
   if (instrument.type == InstrumentType::none) return count;
   if (instrument.type == InstrumentType::Monk) {
-    // MonkSynth's own header (instrument_monk.cpp): TR, TIC, VOL, PAN, then EQ.
-    const int x[] = {3, 12, 22, 31}, width[] = {3, 2, 2, 2};
+    // MonkSynth's own header (instrument_monk.cpp).
+    const int x[] = {3, 11, 25, 32}, width[] = {3, 2, 2, 2};
     for (int col = 0; col < 4; ++col) add(1, col, x[col], 3, width[col]);
     if (instrumentHasEQ()) add(1, 4, 31, 4, 2);
-    if (instrumentHasEQ()) add(1, 5, 18, 5, 2);
+    if (instrumentHasEQ()) add(1, 5, 18, 3, 2);
     return count;
   }
   for (int col = 0; col < PROJECT_INSTRUMENT_NAME_LENGTH; ++col) add(1, col, 8 + col, 3, 1);
@@ -1304,7 +1304,7 @@ static int headerFields(HeaderField* fields) {
   add(2, 2, 32, 4, 2);
   add(2, 3, 32, 3, 2);
   if (instrumentHasEQ()) add(2, 4, 32, 5, 2);
-  if (instrumentHasEQ()) add(2, 5, 18, 5, 2);
+  if (instrumentHasEQ()) add(2, 5, 25, 4, 2);
   return count;
 }
 

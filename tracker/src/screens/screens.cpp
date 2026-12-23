@@ -759,11 +759,12 @@ static int screenTouchCellAt(int col, int row, int* targetCol, int* targetRow) {
     if (targetRow) *targetRow = PROJECT_MAX_TRACKS;
     return 1;
   }
-  if (currentScreen == &screenInstrument && row == 5 && col >= 14 && col <= 20 &&
+  if (currentScreen == &screenInstrument && row == 4 && col >= 21 && col <= 27 &&
       chipnomadState->project.instruments[cInstrument].type != InstrumentType::none &&
-      chipnomadState->project.instruments[cInstrument].type != InstrumentType::Midi) {
+      chipnomadState->project.instruments[cInstrument].type != InstrumentType::Midi &&
+      chipnomadState->project.instruments[cInstrument].type != InstrumentType::Monk) {
     if (targetCol) *targetCol = 5;
-    if (targetRow) *targetRow = chipnomadState->project.instruments[cInstrument].type == InstrumentType::Monk ? 1 : 2;
+    if (targetRow) *targetRow = 2;
     return 1;
   }
   if (currentScreen == &screenInstrument &&

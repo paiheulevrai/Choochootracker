@@ -3,6 +3,9 @@
 #include "pitch_table_utils.h"
 #include "synth/monk_voice.h"
 #include "monk_patch.h"
+#include "screen_instrument.h"
+#include "mocks/app_ui_mock.h"
+#include "corelib_gfx.h"
 #include <algorithm>
 #include <initializer_list>
 #include <cmath>
@@ -11,6 +14,7 @@
 #include <memory>
 #include <vector>
 #include <string>
+#include <utility>
 
 static Instrument monkInstrument() {
   Instrument i{}; getInstrumentFunctions(InstrumentType::Monk).init(&i); return i;
@@ -19,6 +23,35 @@ static double energy(const std::vector<float>& audio) {
   double result=0;
   for (float sample : audio) { REQUIRE(std::isfinite(sample)); result += sample*sample; }
   return result;
+}
+
+TEST_CASE("Monk header places AMP between TIC and VOL for display and touch") {
+  auto* previous = chipnomadState;
+  const auto* previousScreen = currentScreen;
+  const int previousInstrument = cInstrument;
+  chipnomadState = chipnomadCreate();
+  REQUIRE(chipnomadState);
+  currentScreen = &screenInstrument;
+  cInstrument = 0;
+  getInstrumentFunctions(InstrumentType::Monk).init(&chipnomadState->project.instruments[0]);
+  chipnomadState->project.instruments[0].amp = 12;
+  gfxClear();
+  screenInstrumentMonk.drawField(5, 1, CellState::normal);
+  CHECK(std::string(mockGfxCells[3] + 14, 6) == "AMP 12");
+  for (const auto& entry : {std::pair<int, int>{7, 1}, {14, 5}, {21, 2}, {28, 3}}) {
+    int col = -1, row = -1;
+    REQUIRE(instrumentMonkTouchCell(entry.first, 3, &col, &row));
+    CHECK(row == 1);
+    CHECK(col == entry.second);
+  }
+  int col = -1, row = -1;
+  REQUIRE(instrumentMonkTouchCell(31, 4, &col, &row));
+  CHECK(row == 1);
+  CHECK(col == 4);
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  currentScreen = previousScreen;
+  cInstrument = previousInstrument;
 }
 
 TEST_CASE("MonkSynth renders all vowel landmarks at supported playback rates") {
