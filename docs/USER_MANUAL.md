@@ -855,7 +855,7 @@ The FX selector shows common commands plus those supported by the instrument on 
 
 ### Compact multitrack notes
 
-On the Phrase/Pattern screen's **note column**, double-tap **OPT** to see
+From any Phrase/Pattern grid column or header field, double-tap **OPT** to see
 eight tracks side by side. Double-tap **OPT** again to zoom into the selected
 note in the full editor. The track, bar, step and compact scroll position are
 preserved. Double-tapping does not enter a note or start an audition.
@@ -865,8 +865,8 @@ another screen.
 
 An **EDIT** tap applies its normal insert/copy action immediately. Moving,
 changing screens, resetting input or starting a different button combination
-cancels a pending zoom gesture. The other columns, selection gestures and
-popups retain their existing double-tap actions.
+cancels a pending zoom gesture. Selection gestures and popups retain their
+existing double-tap actions.
 
 The compact view shows the current Song row's chains (Classic) or patterns
 (Simplified), with one note column per track. Left/right changes tracks;
@@ -879,9 +879,11 @@ or lengthen tracks.
 
 Use the usual selection controls to select a rectangle of notes, copy/cut,
 paste or transpose it. The compact clipboard contains notes only, not hidden
-FX or instrument settings. Inserting a new note uses the track's remembered
-entry context; changing an existing pitch keeps its instrument, volume and
-FX. Normal note clearing and OFF entry retain their Phrase-screen semantics.
+FX or instrument settings. Inserting a new note uses the most recent instrument
+at or before that position on the same track, like MIDI recording; if none is
+found, it uses that track's remembered instrument (or `00` initially).
+Changing an existing pitch keeps its instrument, volume and FX. Normal note
+clearing and OFF entry retain their Phrase-screen semantics.
 Operations that would cross a track's end are refused instead of being clipped.
 Classic shared phrases remain shared; Simplified keeps its normal
 isolate-on-edit behavior. Undo/redo also applies to compact edits.

@@ -412,6 +412,13 @@ int main(int argc,char** argv){
     };
     doubleOpt();
     require(currentScreen == &screenCompact, "double OPT opens compact notes");
+    for (int col = 1; col < 9; ++col) {
+      doubleOpt();
+      require(currentScreen == &screenPhrase, "zoom returns to phrase");
+      for (int i = 0; i < col; ++i) appChord(0, keyRight);
+      doubleOpt();
+      require(currentScreen == &screenCompact, "double OPT zooms from every phrase column");
+    }
     require(screenTouchTap(33, 3), "eighth compact track remains touchable");
     appDraw();
     int compactX, compactY, compactWidth;
@@ -486,6 +493,25 @@ int main(int argc,char** argv){
       "note edit preserves instrument, volume and FX");
     require(editHistoryUndo() && p.phrases[0].rows[0].note == 48, "compact edit undo");
     require(editHistoryRedo() && p.phrases[0].rows[0].note == 49, "compact edit redo");
+    p.phrases[0].rows[3].instrument = 7;
+    p.phrases[4].rows[0].instrument = 2;
+    require(phraseScreenEditNotes({{0, 4, CellEditAction::tap},
+      {1, 1, CellEditAction::tap}}), "insert notes on separate tracks");
+    require(p.phrases[0].rows[4].instrument == 7 &&
+      p.phrases[4].rows[1].instrument == 2, "new notes follow each track's instrument");
+    p.phrases[0].rows[2].note = EMPTY_VALUE_8;
+    p.phrases[0].rows[2].instrument = EMPTY_VALUE_8;
+    require(phraseScreenEditNotes({{0, 2, CellEditAction::tap}}) &&
+      p.phrases[0].rows[2].instrument == 0, "earlier position ignores later instruments");
+    p.phrases[0].rows[3].instrument = 9;
+    p.phrases[0].rows[4].instrument = EMPTY_VALUE_8;
+    require(phraseScreenEditNotes({{0, 5, CellEditAction::tap},
+      {0, 6, CellEditAction::tap, 54}}) &&
+      p.phrases[0].rows[5].instrument == 9 && p.phrases[0].rows[6].instrument == 9,
+      "insert and paste use the current instrument, not stale entry context");
+    p.phrases[1].rows[0].instrument = EMPTY_VALUE_8;
+    require(phraseScreenEditNotes({{0, 17, CellEditAction::tap}}) &&
+      p.phrases[1].rows[1].instrument == 9, "instrument lookup crosses bars");
     p.chains[0].rows[1].phrase = 0;
     canonicalSimplifiedActive = true;
     editHistoryClear();

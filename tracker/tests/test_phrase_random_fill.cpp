@@ -6,10 +6,20 @@ extern const AppScreen randomFillScreenPhrase;
 #define screenPhrase randomFillScreenPhrase
 #define phraseScreenRecordMidi randomFillRecordMidi
 #define phraseScreenMidiInstrument randomFillMidiInstrument
+#define compactPhraseAt randomFillCompactPhraseAt
 #include "../src/screens/screen_phrase.cpp"
+#undef compactPhraseAt
 #undef phraseScreenMidiInstrument
 #undef phraseScreenRecordMidi
 #undef screenPhrase
+
+int randomFillCompactPhraseAt(const Project* p, int songRow, int track, int row) {
+  if (row < 0 || row >= 256) return -1;
+  int chain = p->song[songRow][track];
+  if (chain >= PROJECT_MAX_CHAINS) return -1;
+  int phrase = p->chains[chain].rows[row / 16].phrase;
+  return phrase < PROJECT_MAX_PHRASES ? phrase : -1;
+}
 
 static int optClearCount = 0;
 void screenClearOptPressed(void) { ++optClearCount; }
@@ -43,6 +53,79 @@ struct RandomFillFixture {
     screen.cursorRow = last;
   }
 };
+}
+
+TEST_CASE_FIXTURE(RandomFillFixture, "Double OPT opens compact view from every phrase grid column") {
+  phraseRows[0].instrument = 7;
+  for (int col = 0; col < 9; ++col) {
+    CAPTURE(col);
+    screen.cursorCol = col;
+    trackNoteEntry[0] = {};
+    noteZoomTap.cancel();
+    onInput(1, keyOpt, 1);
+    onInput(0, 0, 1);
+    CHECK(onInput(1, keyOpt, 2));
+    CHECK(trackNoteEntry[0].initialized);
+    CHECK(trackNoteEntry[0].instrument == 7);
+  }
+  patternHeaderField = 1;
+  trackNoteEntry[0] = {};
+  noteZoomTap.cancel();
+  onInput(1, keyOpt, 1);
+  onInput(0, 0, 1);
+  CHECK(onInput(1, keyOpt, 2));
+  CHECK(trackNoteEntry[0].initialized);
+}
+
+TEST_CASE_FIXTURE(RandomFillFixture, "Compact note insertion follows the instrument at each track position") {
+  auto& p = chipnomadState->project;
+  p.song[0][1] = 1;
+  p.chains[0].rows[1].phrase = 1;
+  p.chains[1].rows[0].phrase = 2;
+  p.phrases[0].rows[0].instrument = 3;
+  p.phrases[0].rows[5].instrument = 7;
+  p.phrases[2].rows[0].instrument = 2;
+
+  REQUIRE(phraseScreenEditNotes({{0, 6, CellEditAction::tap}, {1, 1, CellEditAction::tap}}));
+  CHECK(p.phrases[0].rows[6].instrument == 7);
+  CHECK(p.phrases[2].rows[1].instrument == 2);
+  REQUIRE(phraseScreenEditNotes({{0, 2, CellEditAction::tap}}));
+  CHECK(p.phrases[0].rows[2].instrument == 3);
+
+  p.phrases[0].rows[5].instrument = 9;
+  p.phrases[0].rows[6].instrument = EMPTY_VALUE_8;
+  REQUIRE(phraseScreenEditNotes({{0, 7, CellEditAction::tap}, {0, 8, CellEditAction::tap, 54},
+    {0, 17, CellEditAction::tap}}));
+  CHECK(p.phrases[0].rows[7].instrument == 9);
+  CHECK(p.phrases[0].rows[8].instrument == 9);
+  CHECK(p.phrases[1].rows[1].instrument == 9);
+
+  p.phrases[0].rows[7].instrument = 4;
+  p.phrases[0].rows[7].volume = 80;
+  REQUIRE(phraseScreenEditNotes({{0, 7, CellEditAction::increase}}));
+  CHECK(p.phrases[0].rows[7].instrument == 4);
+  CHECK(p.phrases[0].rows[7].volume == 80);
+}
+
+TEST_CASE_FIXTURE(RandomFillFixture, "Compact entry keeps fallback instruments per track") {
+  auto& p = chipnomadState->project;
+  p.song[0][1] = 1;
+  p.chains[1].rows[0].phrase = 1;
+  lastInstrument = 12;
+  screen.cursorRow = 0;
+  onInput(1, keyOpt, 1);
+  onInput(0, 0, 1);
+  REQUIRE(onInput(1, keyOpt, 2));
+  REQUIRE(phraseScreenEditNotes({{0, 0, CellEditAction::tap}}));
+  CHECK(p.phrases[0].rows[0].instrument == 0);
+
+  trackNoteEntry[1].instrument = 6;
+  trackNoteEntry[1].initialized = true;
+  REQUIRE(phraseScreenEditNotes({{1, 0, CellEditAction::tap}}));
+  CHECK(p.phrases[1].rows[0].instrument == 6);
+  p.phrases[1].rows[1].instrument = 8;
+  REQUIRE(phraseScreenEditNotes({{1, 1, CellEditAction::tap}}));
+  CHECK(p.phrases[1].rows[1].instrument == 8);
 }
 
 TEST_CASE_FIXTURE(RandomFillFixture, "FX random fill changes only selected existing values and supports undo") {

@@ -1789,9 +1789,13 @@ static int inputScreenNavigation(int keys, int tapCount) {
 
 static int onInput(int isKeyDown, int keys, int tapCount) {
   EditHistoryScope history("Phrase edit");
-  if (!isFxEdit && screen.selectMode == 0 && screen.cursorCol == 0 && patternHeaderField == 0) {
+  if (!isFxEdit && screen.selectMode == 0) {
     if (noteZoomTap.input(isKeyDown, keys, tapCount)) {
-      trackNoteEntry[*pSongTrack] = {lastNote, lastInstrument, lastVolume, true};
+      auto& entry = trackNoteEntry[*pSongTrack];
+      uint8_t instrument = lookupInstrument(&chipnomadState->project, *pSongRow,
+        *pChainRow, screen.cursorRow, *pSongTrack);
+      entry = {lastNote, instrument != EMPTY_VALUE_8 ? instrument :
+        (entry.initialized ? entry.instrument : uint8_t(0)), lastVolume, true};
       compactScreenOpen(*pChainRow * 16 + screen.cursorRow);
       return 1;
     }
@@ -2299,6 +2303,13 @@ bool phraseScreenEditNotes(const std::vector<CompactNoteEdit>& edits) {
     lastNote = entry.note;
     lastInstrument = entry.instrument;
     lastVolume = entry.volume;
+    if (phraseRows[row].note == EMPTY_VALUE_8 &&
+        ((edit.pastedNote == -1 && edit.action == CellEditAction::tap) ||
+         (edit.pastedNote >= 0 && edit.pastedNote != EMPTY_VALUE_8 &&
+          edit.pastedNote != NOTE_OFF))) {
+      uint8_t instrument = lookupInstrument(p, *pSongRow, *pChainRow, row, edit.track);
+      if (instrument != EMPTY_VALUE_8) lastInstrument = instrument;
+    }
     if (edit.pastedNote >= 0) {
       if (edit.pastedNote != EMPTY_VALUE_8 && edit.pastedNote != NOTE_OFF &&
           phraseRows[row].note == EMPTY_VALUE_8)
