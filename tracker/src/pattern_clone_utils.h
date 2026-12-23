@@ -25,6 +25,9 @@ extern "C" {
 // Returns the new index, or EMPTY_VALUE_16 if no empty slot is available.
 int viewModeCloneToNext(Project* p, int srcIdx, int track);
 
+// Clone into an already selected free slot. Returns 1 on success.
+int viewModeCloneTo(Project* p, int srcIdx, int dstIdx);
+
 PatternCopyResult patternCopyIndependent(Project* p, int srcIdx, int dstIdx, int track = -1);
 
 // Replace the cell's phrases with independent clones. Returns 1 on success.
