@@ -4,6 +4,7 @@
 #include "app_ui_mock.h"
 #include "corelib_gfx.h"
 #include "clap_parameter_picker.h"
+#include "model_catalog.h"
 #include "synth/emx_voice.h"
 #include "utils.h"
 #include <cstdio>
@@ -35,14 +36,17 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe parameter labels do not retai
   instrument.chip.emx.model = static_cast<uint8_t>(EMXModel::unisonOsc);
   gfxClear();
   screenInstrumentEMX.drawStatic();
+  screenInstrumentEMX.drawField(0, 4, CellState::normal);
   screenInstrumentEMX.drawField(0, 5, CellState::normal);
   screenInstrumentEMX.drawField(0, 6, CellState::normal);
-  CHECK(std::string(mockGfxCells[8], 8) == "Detune  ");
-  CHECK(std::string(mockGfxCells[9], 8) == "PitchOf ");
+  CHECK(std::string(mockGfxCells[7], 6) == "SOURCE");
+  CHECK(std::string(mockGfxCells[8], 4) == "WAVE");
+  CHECK(std::string(mockGfxCells[9], 8) == "Detune  ");
+  CHECK(std::string(mockGfxCells[10], 8) == "PitchOf ");
 
   instrument.chip.emx.model = static_cast<uint8_t>(EMXModel::waveForm);
   screenInstrumentEMX.drawField(0, 5, CellState::normal);
-  CHECK(std::string(mockGfxCells[8], 8) == "Wave    ");
+  CHECK(std::string(mockGfxCells[9], 8) == "Wave    ");
 }
 
 TEST_CASE_FIXTURE(NativePreviewFixture, "aChChid displays and edits its Bluetribe oscillator") {
@@ -65,6 +69,78 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "aChChid displays and edits its Bluetrib
   const uint16_t oldEdit = acid.bluetribeEdit2;
   REQUIRE(screenInstrumentAChChid.onEdit(0, 7, CellEditAction::increase));
   CHECK(acid.bluetribeEdit2 > oldEdit);
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe wave cycling wraps for every model in both editors") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  for (auto type : {InstrumentType::EMX, InstrumentType::AChChid}) {
+    getInstrumentFunctions(type).init(&instrument);
+    auto& screen = type == InstrumentType::EMX ? screenInstrumentEMX : screenInstrumentAChChid;
+    const int previousRow = screen.cursorRow, previousCol = screen.cursorCol;
+    screen.cursorRow = type == InstrumentType::EMX ? 4 : 5;
+    screen.cursorCol = 0;
+    if (type == InstrumentType::AChChid) instrument.chip.achchid.wave = AChChidWave::bluetribe;
+    for (int model = 0; model < static_cast<int>(EMXModel::totalCount); ++model) {
+      CAPTURE(int(type));
+      CAPTURE(model);
+      auto& selectedModel = type == InstrumentType::EMX
+        ? instrument.chip.emx.model : instrument.chip.achchid.bluetribeModel;
+      auto& wave = type == InstrumentType::EMX
+        ? instrument.chip.emx.wave : instrument.chip.achchid.bluetribeWave;
+      selectedModel = static_cast<uint8_t>(model);
+      const int count = emxWaveCount(selectedModel);
+      wave = count ? count - 1 : 0;
+      if (model == static_cast<int>(EMXModel::formantOsc)) {
+        CHECK_FALSE(screen.onInput(1, keyEdit | keyRight, 1));
+        continue;
+      }
+      CHECK(screen.onInput(1, keyEdit | keyRight, 1));
+      CHECK(wave == 0);
+      CHECK(screen.onInput(1, keyEdit | keyLeft, 1));
+      CHECK(wave == (count ? count - 1 : 0));
+      CHECK(selectedModel == model);
+    }
+    screen.cursorRow = previousRow;
+    screen.cursorCol = previousCol;
+  }
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe Formant exposes its macros without a wave selector") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  for (auto type : {InstrumentType::EMX, InstrumentType::AChChid}) {
+    CAPTURE(int(type));
+    getInstrumentFunctions(type).init(&instrument);
+    auto& screen = type == InstrumentType::EMX ? screenInstrumentEMX : screenInstrumentAChChid;
+    const int first = type == InstrumentType::EMX ? 4 : 5;
+    auto& model = type == InstrumentType::EMX
+      ? instrument.chip.emx.model : instrument.chip.achchid.bluetribeModel;
+    auto& edit1 = type == InstrumentType::EMX
+      ? instrument.chip.emx.edit1 : instrument.chip.achchid.bluetribeEdit1;
+    auto& edit2 = type == InstrumentType::EMX
+      ? instrument.chip.emx.edit2 : instrument.chip.achchid.bluetribeEdit2;
+    if (type == InstrumentType::AChChid) instrument.chip.achchid.wave = AChChidWave::bluetribe;
+    model = static_cast<uint8_t>(EMXModel::formantOsc);
+    edit1 = edit2 = 16384;
+    gfxClear();
+    screen.drawStatic();
+    screen.drawField(0, first, CellState::normal);
+    screen.drawField(0, first + 1, CellState::normal);
+    const int y = first + 4;
+    CHECK(std::string(mockGfxCells[y], strlen(emxEdit1Name(model))) == emxEdit1Name(model));
+    CHECK(std::string(mockGfxCells[y + 1], strlen(emxEdit2Name(model))) == emxEdit2Name(model));
+    CHECK_FALSE(screen.isCellValid(0, first + 2));
+    CHECK(screen.isCellValid(1, first + 2));
+    int col, row;
+    CHECK((type == InstrumentType::EMX ? instrumentEMXLiveCell : instrumentAChChidLiveCell)(liveSource1, &col, &row));
+    CHECK(col == 0);
+    CHECK(row == first);
+    CHECK((type == InstrumentType::EMX ? instrumentEMXLiveCell : instrumentAChChidLiveCell)(liveSource2, &col, &row));
+    CHECK(row == first + 1);
+    REQUIRE(screen.onEdit(0, first, CellEditAction::increase));
+    CHECK(edit1 > 16384);
+    REQUIRE(screen.onEdit(0, first + 1, CellEditAction::increase));
+    CHECK(edit2 > 16384);
+  }
 }
 
 TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe chord helper follows chord and voicing in both editors") {
@@ -119,7 +195,7 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe pitch helpers show the actual
   CHECK(std::string(screenGetActiveMessage()) == "Base: +48.00 st (+4800 cents)");
   emx.model = static_cast<uint8_t>(EMXModel::formantOsc);
   emx.edit2 = 0;
-  screenInstrumentEMX.drawCursor(0, 6);
+  screenInstrumentEMX.drawCursor(0, 5);
   CHECK(std::string(screenGetActiveMessage()) == "Base: -18.00 st (-1800 cents)");
   emx.model = static_cast<uint8_t>(EMXModel::vpmOsc);
   screenInstrumentEMX.drawCursor(0, 6);

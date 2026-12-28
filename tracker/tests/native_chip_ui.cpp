@@ -43,6 +43,7 @@
 #include "soundbank_runtime.h"
 #include "synth/sample_voice.h"
 #include "synth/braids_voice.h"
+#include "synth/emx_voice.h"
 #include "synth/mme_voice.h"
 #include "synth/instrument_eq.h"
 #include "synth/sample_transient.h"
@@ -2060,6 +2061,55 @@ int main(int argc,char** argv){
     require(screenInstrumentBraids.onEdit(1,6,CellEditAction::increase),"filter Color edit");
     appDraw();
     require(instrument.chip.braids.filterColor!=before,"filter Color changed");
+
+    getInstrumentFunctions(InstrumentType::EMX).init(&instrument);
+    auto& emx=instrument.chip.emx;
+    screenSetup(&screenInstrument,0);appDraw();
+    require(screenTouchTap(25,8),"Bluetribe filter Type touch");
+    require(screenInstrumentEMX.cursorCol==1 && screenInstrumentEMX.cursorRow==4,"Bluetribe filter Type selected");
+    int x,y,width;gfxGetCursor(&x,&y,&width);
+    require(x==25 && y==8,"Bluetribe filter cursor matches Type");
+    const auto character=emx.filterCharacter, wave=emx.wave, model=emx.model;
+    key(1,keyEdit);key(1,keyEdit|keyRight);key(0,0);
+    require(emx.filterCharacter==character+1 && emx.wave==wave && emx.model==model,
+            "Bluetribe filter changes without cycling wave or model");
+    require(currentScreen==&screenInstrument,"Bluetribe filter does not open wave popup");
+    require(screenTouchTap(8,8),"Bluetribe Wave touch");
+    require(screenInstrumentEMX.cursorCol==0 && screenInstrumentEMX.cursorRow==4,"Bluetribe Wave selected");
+    appDraw();gfxGetCursor(&x,&y,&width);
+    require(x==8 && y==8,"Bluetribe Wave cursor matches value");
+    key(1,keyEdit|keyRight);key(0,0);
+    require(emx.wave==wave+1 && emx.filterCharacter==character+1,"Bluetribe Wave cycles independently");
+    tapEdit();require(currentScreen==&screenSelectionPopup,"Bluetribe Wave popup opens");
+    key(1,keyOpt);key(0,0);
+    require(currentScreen==&screenInstrument,"Bluetribe Wave popup closes");
+    require(screenTouchTap(8,9) && screenInstrumentEMX.cursorRow==5,"Bluetribe first macro touch");
+    require(screenTouchTap(8,10) && screenInstrumentEMX.cursorRow==6,"Bluetribe second macro touch");
+    require(!screenTouchTap(8,11),"Bluetribe blank cells are not selectable");
+    require(!screenTouchTap(8,7),"Bluetribe SOURCE heading is not selectable");
+
+    emx.model=static_cast<uint8_t>(EMXModel::formantOsc);
+    currentScreen->fullRedraw();appDraw();
+    require(screenInstrumentEMX.cursorRow==5,"Formant moves cursor off removed cell");
+    require(screenTouchTap(8,8) && screenInstrumentEMX.cursorRow==4,"Formant first macro touch");
+    const auto emxEdit=emx.edit1;
+    key(1,keyEdit|keyRight);key(0,0);
+    require(emx.edit1>emxEdit && currentScreen==&screenInstrument,"Formant first macro edits without popup");
+    require(screenTouchTap(8,9) && screenInstrumentEMX.cursorRow==5,"Formant second macro touch");
+    require(!screenTouchTap(8,10),"Formant has no extra wave cell");
+    require(screenTouchTap(25,8) && screenInstrumentEMX.cursorCol==1,"Formant filter remains selectable");
+
+    getInstrumentFunctions(InstrumentType::AChChid).init(&instrument);
+    auto& acid=instrument.chip.achchid;
+    acid.wave=AChChidWave::bluetribe;
+    acid.bluetribeModel=static_cast<uint8_t>(EMXModel::formantOsc);
+    screenSetup(&screenInstrument,0);appDraw();
+    require(screenTouchTap(8,9) && screenInstrumentAChChid.cursorRow==5,"aChChid Formant first macro touch");
+    const auto acidEdit=acid.bluetribeEdit1;
+    key(1,keyEdit|keyRight);key(0,0);
+    require(acid.bluetribeEdit1>acidEdit && currentScreen==&screenInstrument,"aChChid Formant first macro edits");
+    require(screenTouchTap(8,10) && screenInstrumentAChChid.cursorRow==6,"aChChid Formant second macro touch");
+    require(!screenTouchTap(8,11),"aChChid Formant has no extra wave cell");
     printf("Standard filter UI selection passed\n");
     chipnomadDestroy(chipnomadState);SDL_Quit();return 0;
   }

@@ -18,6 +18,7 @@ static InstrumentAChChid* instrument() { return &chipnomadState->project.instrum
 static int isBraids() { return instrument()->wave == AChChidWave::braids; }
 static int isSID() { return instrument()->wave == AChChidWave::sid; }
 static int isBluetribe() { return instrument()->wave == AChChidWave::bluetribe; }
+static int isBluetribeFormant() { return isBluetribe() && instrument()->bluetribeModel == (uint8_t)EMXModel::formantOsc; }
 static const char* const sidShapes[] = {"off", "tri", "saw", "TS", "pls", "TP", "SP", "TSP", "noi"};
 static const char* waveName(AChChidWave wave) {
   switch (wave) { case AChChidWave::square: return "Square"; case AChChidWave::saw: return "Saw";
@@ -74,6 +75,7 @@ static void openBluetribeSelection(bool model) {
 static int columns(int row) { return row < 3 ? instrumentCommonColumnCount(row) : 2; }
 static int isCellValid(int col,int row) {
   if (row < 3 || col) return 1;
+  if (isBluetribeFormant() && row == 7) return 0;
   return row <= (isBraids() || isBluetribe() ? 7 : isSID() ? 6 : 4);
 }
 static void drawStatic() {
@@ -81,7 +83,12 @@ static void drawStatic() {
   gfxSetFgColor(appSettings.colorScheme.textTitles); gfxPrint(0,6,"OSCILLATOR"); gfxPrint(kColumnNameX[1],6,"303 FILTER");
   gfxSetFgColor(appSettings.colorScheme.textLabel); gfxPrint(0,7,"Wave");
   if (isBraids()) { gfxPrint(0,8,"Model"); gfxPrint(0,9,"Timbre"); gfxPrint(0,10,"Color"); gfxPrint(0,11,"Shaper"); }
-  else if (isBluetribe()) { gfxPrint(0,8,"Model"); gfxPrint(0,9,"Wave"); gfxPrint(0,10,emxEdit1Name(instrument()->bluetribeModel)); gfxPrint(0,11,emxEdit2Name(instrument()->bluetribeModel)); }
+  else if (isBluetribe()) {
+    gfxPrint(0,8,"Model");
+    if (!isBluetribeFormant()) gfxPrint(0,9,"Wave");
+    gfxPrint(0,isBluetribeFormant()?9:10,emxEdit1Name(instrument()->bluetribeModel));
+    gfxPrint(0,isBluetribeFormant()?10:11,emxEdit2Name(instrument()->bluetribeModel));
+  }
   else if (isSID()) { gfxPrint(0,8,"Shape"); gfxPrint(0,9,"Width"); gfxPrint(0,10,"Shaper"); }
   else gfxPrint(0,8,"Fine");
   static const char* const right[]={"Cutoff","Reso","Env Mod","Decay","Accent"};
@@ -98,8 +105,10 @@ static void drawCursor(int col,int row) {
   InstrumentAChChid* a = instrument();
   const int x = kColumnValueX[col ? 1 : 0];
   if (!col) {
-    if (isBluetribe() && (row == 6 || row == 7))
-      instrumentEMXParameterHint(a->bluetribeModel, a->bluetribeEdit1, a->bluetribeEdit2, row - 5);
+    if (!isCellValid(col, row)) return;
+    const int sourceRow = row + (isBluetribeFormant() && row >= 5 && row <= 6);
+    if (isBluetribe() && (sourceRow == 6 || sourceRow == 7))
+      instrumentEMXParameterHint(a->bluetribeModel, a->bluetribeEdit1, a->bluetribeEdit2, sourceRow - 5);
     else if (!isBraids() && !isSID() && !isBluetribe() && row == 4)
       screenMessage(0, "Fine %+d cents", a->fineTune);
     if (row == 3) gfxCursor(x, 7, strlen(waveName(a->wave)));
@@ -107,7 +116,7 @@ static void drawCursor(int col,int row) {
                                        : isBraids() ? 3 + min((int)strlen(modelCatalogName(InstrumentType::Braids, a->model)), 6)
                                        : isSID() ? 3 + (int)strlen(sidShapes[a->sidShape >= 1 && a->sidShape <= 8 ? a->sidShape : 4])
                                        : kFieldNumberWidth);
-    else if (row == 5 && isBluetribe()) {
+    else if (sourceRow == 5 && isBluetribe()) {
       int count = 0;
       const SelectionItem* options = emxWaveOptions(a->bluetribeModel, &count);
       gfxCursor(x, 9, strlen(options && a->bluetribeWave < count ? options[a->bluetribeWave].label : "NONE"));
@@ -121,13 +130,15 @@ static void drawCursor(int col,int row) {
 static void drawField(int col,int row,CellState state) {
   if(row<3) return instrumentCommonDrawField(col,row,state);
   InstrumentAChChid* a=instrument();
+  if (!isCellValid(col,row)) return;
+  const int sourceRow = row + (!col && isBluetribeFormant() && row >= 5 && row <= 6);
   // The selected field's label lights up with its value.
   static const char* const braids[]={"Wave","Model","Timbre","Color","Shaper"};
   static const char* const sid[]={"Wave","Shape","Width","Shaper"};
   const char* bluetribe[]={"Wave","Model","Wave",emxEdit1Name(a->bluetribeModel),emxEdit2Name(a->bluetribeModel)};
   static const char* const right[]={"Cutoff","Reso","Env Mod","Decay","Accent"};
   if(col) fieldDrawLabel(kColumnNameX[1],row+4,right[row-3],state);
-  else if(isBluetribe()) fieldDrawLabel(0,row+4,bluetribe[row-3],state);
+  else if(isBluetribe()) fieldDrawLabel(0,row+4,bluetribe[sourceRow-3],state);
   else if(isBraids()) fieldDrawLabel(0,row+4,braids[row-3],state);
   else if(isSID() && row<=6) fieldDrawLabel(0,row+4,sid[row-3],state);
   else if(row<=4) fieldDrawLabel(0,row+4,row==4?"Fine":"Wave",state);
@@ -151,13 +162,13 @@ static void drawField(int col,int row,CellState state) {
     gfxSetFgColor(fieldNameColor(state));
     gfxPrint(x+3,y,emxDisplayName(a->bluetribeModel));
   }
-  else if(isBluetribe() && row==5 && !col) {
+  else if(isBluetribe() && sourceRow==5 && !col) {
     int count = 0;
     const SelectionItem* options = emxWaveOptions(a->bluetribeModel, &count);
     gfxPrint(x,y,options && a->bluetribeWave < count ? options[a->bluetribeWave].label : "NONE");
   }
-  else if(isBluetribe() && row==6 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit1,32767),state,-1.0f,false,instrumentLivePosition(liveSource1));
-  else if(isBluetribe() && row==7 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit2,32767),state,-1.0f,false,instrumentLivePosition(liveSource2));
+  else if(isBluetribe() && sourceRow==6 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit1,32767),state,-1.0f,false,instrumentLivePosition(liveSource1));
+  else if(isBluetribe() && sourceRow==7 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit2,32767),state,-1.0f,false,instrumentLivePosition(liveSource2));
   else if(isSID() && row==4 && !col) {
     gfxPrintf(x,y,"%02u",a->sidShape);
     gfxSetFgColor(fieldNameColor(state));
@@ -183,7 +194,7 @@ bool instrumentAChChidLiveCell(int control, int* col, int* row) {
   if (control <= liveSource3 && !isBraids() && !isBluetribe()) return false;
   if (isBluetribe() && control <= liveSource3) {
     if (control == liveSource3) return false;
-    *col = 0; *row = control == liveSource1 ? 6 : 7; return true;
+    *col = 0; *row = (control == liveSource1 ? 6 : 7) - isBluetribeFormant(); return true;
   }
   *col = cells[control][0];
   *row = cells[control][1];
@@ -191,7 +202,9 @@ bool instrumentAChChidLiveCell(int control, int* col, int* row) {
 }
 static int onEdit(int col,int row,CellEditAction action) {
   if(row<3) return instrumentCommonOnEdit(col,row,action);
+  if(!isCellValid(col,row)) return 0;
   InstrumentAChChid* a=instrument(); int ok=0;
+  if(!col && isBluetribeFormant() && row>=5 && row<=6) ++row;
   if(row==3 && !col) ok=edit8noLast(action,(uint8_t*)&a->wave,1,0,4);
   else if(!isBraids() && !isSID() && !isBluetribe() && row==4 && !col) ok=editSigned8(action,&a->fineTune,1,-99,99);
   else if(isBluetribe() && row==4 && !col) {
@@ -221,7 +234,7 @@ static int onEdit(int col,int row,CellEditAction action) {
 }
 static int onInput(int down,int keys,int taps) {
   const int row = screenInstrumentAChChid.cursorRow;
-  if(screenInstrumentAChChid.cursorCol || !((row==4 && (isBraids() || isBluetribe())) || (row==5 && isBluetribe()))){modelButtonDown=0;return 0;}
+  if(screenInstrumentAChChid.cursorCol || !((row==4 && (isBraids() || isBluetribe())) || (row==5 && isBluetribe() && !isBluetribeFormant()))){modelButtonDown=0;return 0;}
   PopupEditInput input=popupEditInput(down,keys,&modelButtonDown);
   if(input==PopupEditInput::cycle) {
     int direction=keys==(keyEdit|keyRight)?1:-1;
@@ -232,7 +245,7 @@ static int onInput(int down,int keys,int taps) {
     } else {
       int count=emxWaveCount(instrument()->bluetribeModel);
       if(!count) return 1;
-      cycle8(&instrument()->bluetribeWave,direction,0,count-1,0);
+      cycle8(&instrument()->bluetribeWave,direction,0,count-1,1);
     }
     projectModified=1; screenFullRedraw(&screenInstrumentAChChid); return 1;
   }

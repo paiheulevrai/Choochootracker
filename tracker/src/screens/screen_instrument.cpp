@@ -700,6 +700,11 @@ static void setup(int input) {
 
 static void fullRedraw(void) {
   ScreenData* screen = instrumentScreen();
+  if ((screen == &screenInstrumentEMX || screen == &screenInstrumentAChChid) &&
+      screen->isCellValid) {
+    while (screen->cursorRow > 0 && !screen->isCellValid(screen->cursorCol, screen->cursorRow))
+      --screen->cursorRow;
+  }
   screenFullRedraw(screen);
 }
 

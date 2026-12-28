@@ -1229,7 +1229,9 @@ are approximations, not a component-accurate transcription.
 
 WAVE is a separate selector when the model offers choices. The tracker stores
 EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
-the selected model. Selecting a chord control shows its chord name and voicing
+the selected model. **EDIT + Left/Right** cycles WAVE choices in either direction,
+wrapping at the ends, including in aChChid. Formant has no WAVE selector.
+Selecting a chord control shows its chord name and voicing
 in the bottom helper line. Pitch and detune controls show their stored base
 values in semitones and/or cents there; modulation can change the played value.
 Unison detune shows the maximum offset among the spread voices.
@@ -1252,7 +1254,8 @@ apply to existing Bluetribe and aChChid projects, so their sound can change.
 PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
 standard multimode filter and ADSR envelope; the engine does not include the
 groovebox sequencer or its effects and is not a cycle-accurate hardware
-emulation.
+emulation. In the standalone Bluetribe screen, the right-hand **FILTER** Type
+selects the filter character independently of the left-hand **WAVE** selector.
 
 ### aChChid
 
