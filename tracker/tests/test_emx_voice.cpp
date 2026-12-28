@@ -2,6 +2,7 @@
 #include "synth/emx_voice.h"
 #include "screens/model_catalog.h"
 #include "synth/multimode_filter.h"
+#include "utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -91,6 +92,52 @@ TEST_CASE("Bluetribe oscillator pitch reaches an octave at the manual's 47 setti
     previous = current;
   }
   CHECK(crossings == doctest::Approx(220).epsilon(0.01));
+}
+
+TEST_CASE("Bluetribe pitch snaps every whole interval on the tracker control") {
+  for (int semitones = 2; semitones <= 24; ++semitones) {
+    for (int sign : {-1, 1}) {
+      bool reachable = false;
+      for (int control = 0; control <= 255; ++control) {
+        const uint16_t value = static_cast<uint16_t>(controlToRange(control, 32767));
+        if (emxPitchSemitones(value) == sign * semitones) reachable = true;
+      }
+      CAPTURE(semitones);
+      CAPTURE(sign);
+      CHECK(reachable);
+    }
+  }
+}
+
+TEST_CASE("Bluetribe pitch keeps fine detuning and fractional intervals") {
+  const auto rawPitch = [](uint16_t value) {
+    const float control = (value / 32767.0f * 2.0f - 1.0f) * 63.0f;
+    const float magnitude = std::fabs(control);
+    const float semitones = magnitude <= 47.0f
+      ? 12.0f * magnitude * magnitude / (47.0f * 47.0f)
+      : 12.0f + (magnitude - 47.0f) * 0.75f;
+    return std::copysign(semitones, control);
+  };
+  for (uint16_t value : {uint16_t(12000), uint16_t(16000), uint16_t(17000),
+                         uint16_t(20000), uint16_t(26500)}) {
+    CAPTURE(value);
+    CHECK(emxPitchSemitones(value) == doctest::Approx(rawPitch(value)).epsilon(0.00001));
+  }
+}
+
+TEST_CASE("Bluetribe snapped pitch controls oscillator frequency") {
+  const uint16_t fifth = static_cast<uint16_t>(controlToRange(0xbd, 32767));
+  REQUIRE(emxPitchSemitones(fifth) == 5.0f);
+  EMXVoice voice;
+  voice.init(48000.0f);
+  voice.setModel(static_cast<uint8_t>(EMXModel::dualOsc));
+  voice.setWave(3);
+  voice.setParameters(32767, fifth);
+  std::vector<float> output(48000);
+  for (float& sample : output) sample = voice.nextOscillatorSample(100.0f);
+  const float frequency = 100.0f * std::exp2(5.0f / 12.0f);
+  CHECK(spectralMagnitude(output, frequency, 48000.0f) >
+        5.0 * spectralMagnitude(output, frequency + 2.0f, 48000.0f));
 }
 
 TEST_CASE("Bluetribe noise resonance follows the played note") {

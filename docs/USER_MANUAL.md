@@ -1242,6 +1242,10 @@ Bluetribe applies a short de-click transition at note triggers and forced cuts;
 the filter state is preserved when a sounding note is retriggered.
 Oscillator pitch controls have fine resolution near the centre, reach an octave
 at approximately ±47 of the original EMX's ±63 range, and span two octaves.
+Beyond ±1 semitone, they snap near whole semitones so each interval is
+reachable with the tracker's 8-bit controls. Fine detuning around unison is
+unchanged. This also applies to the shared Bluetribe oscillator in aChChid
+and to modulation, so existing settings near an interval can sound different.
 The harmonic, pitch, formant, noise and oscillator-shaping corrections also
 apply to existing Bluetribe and aChChid projects, so their sound can change.
 

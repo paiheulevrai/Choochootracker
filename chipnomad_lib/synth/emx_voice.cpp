@@ -45,9 +45,16 @@ float signedMacroValue(uint16_t value) {
 float emxPitchSemitones(uint16_t value) {
   const float control = signedMacroValue(value);
   const float magnitude = fabsf(control);
-  const float semitones = magnitude <= 47.0f
+  float semitones = magnitude <= 47.0f
     ? 12.0f * magnitude * magnitude / (47.0f * 47.0f)
     : 12.0f + (magnitude - 47.0f) * 0.75f;
+  if (semitones > 1.0f) {
+    // Half an 8-bit control step, expressed in semitones at this pitch.
+    const float tolerance = magnitude <= 47.0f
+      ? 0.002684f * magnitude + 0.005f : 0.191f;
+    const float nearest = roundf(semitones);
+    if (fabsf(semitones - nearest) <= tolerance) semitones = nearest;
+  }
   return copysignf(semitones, control);
 }
 

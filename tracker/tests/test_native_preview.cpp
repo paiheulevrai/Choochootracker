@@ -137,6 +137,24 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe pitch helpers show the actual
   CHECK(std::string(screenGetActiveMessage()) == "Base: -24.00 st (-2400 cents)");
 }
 
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe editors display snapped pitch") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::EMX).init(&instrument);
+  auto& emx = instrument.chip.emx;
+  emx.model = static_cast<uint8_t>(EMXModel::dualOsc);
+  emx.edit2 = static_cast<uint16_t>(controlToRange(0xbd, 32767));
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: +5.00 st (+500 cents)");
+
+  getInstrumentFunctions(InstrumentType::AChChid).init(&instrument);
+  auto& acid = instrument.chip.achchid;
+  acid.wave = AChChidWave::bluetribe;
+  acid.bluetribeModel = static_cast<uint8_t>(EMXModel::dualOsc);
+  acid.bluetribeEdit2 = static_cast<uint16_t>(controlToRange(0xbd, 32767));
+  screenInstrumentAChChid.drawCursor(0, 7);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: +5.00 st (+500 cents)");
+}
+
 TEST_CASE_FIXTURE(NativePreviewFixture, "SID redraw renders without an FM amp and FM keeps its optional overlay") {
   auto& instrument = chipnomadState->project.instruments[0];
   for (bool persistent : {false, true}) {
