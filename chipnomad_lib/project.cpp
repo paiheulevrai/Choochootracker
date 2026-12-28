@@ -101,6 +101,7 @@ FXGroup fxGroups[] = {
   {"DigiSophie FX", NULL, 0, 8, InstrumentType::DigiSophie},
   {"Bass808 FX", NULL, 0, 8, InstrumentType::Bass808},
   {"CLAP FX", NULL, 0, 8, InstrumentType::Clap},
+  {"EMX FX", NULL, 0, 8, InstrumentType::EMX},
 };
 int fxGroupCount = sizeof(fxGroups) / sizeof(FXGroup);
 
@@ -161,7 +162,7 @@ void fillFXNames() {
     if (type != InstrumentType::Monk && type != InstrumentType::SoundFont &&
         type != InstrumentType::AudioIn && type != InstrumentType::Layer &&
         type != InstrumentType::Bass808 && type != InstrumentType::DigiSophie &&
-        type != InstrumentType::Clap) continue;
+        type != InstrumentType::Clap && type != InstrumentType::EMX) continue;
     const auto* definition = getInstrumentDefinition(type);
     auto* names = instrumentGroupNames[(int)type];
     auto& group = fxGroups[index];

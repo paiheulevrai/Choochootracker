@@ -1,4 +1,5 @@
 #include "model_catalog.h"
+#include "synth/emx_voice.h"
 
 #define LEAF(label, value) {label, value, NULL, 0}
 #define CATEGORY(label, items) {label, -1, items, (int)(sizeof(items) / sizeof(items[0]))}
@@ -87,6 +88,109 @@ const SelectionItem braidsCategories[] = {
 };
 const int braidsCategoryCount = sizeof(braidsCategories) / sizeof(braidsCategories[0]);
 
+static const SelectionItem emxOscillators[] = {
+  LEAF("WAVE FORM", (int)EMXModel::waveForm), LEAF("DUAL OSC", (int)EMXModel::dualOsc),
+  LEAF("CHORD OSC", (int)EMXModel::chordOsc), LEAF("UNISON OSC", (int)EMXModel::unisonOsc)
+};
+static const SelectionItem emxModulation[] = {
+  LEAF("RING MOD", (int)EMXModel::ringMod), LEAF("OSC SYNC", (int)EMXModel::oscSync),
+  LEAF("CROSS MOD", (int)EMXModel::crossMod), LEAF("VPM OSC", (int)EMXModel::vpmOsc)
+};
+static const SelectionItem emxSpectral[] = {
+  LEAF("WAVE SHAPING", (int)EMXModel::waveShaping), LEAF("ADDITIVE OSC", (int)EMXModel::additiveOsc),
+  LEAF("COMB OSC", (int)EMXModel::combOsc), LEAF("FORMANT OSC", (int)EMXModel::formantOsc)
+};
+static const SelectionItem emxNoise[] = {LEAF("NOISE OSC", (int)EMXModel::noiseOsc)};
+const SelectionItem emxCategories[] = {
+  CATEGORY("OSCILLATORS", emxOscillators), CATEGORY("MODULATION", emxModulation),
+  CATEGORY("SPECTRAL", emxSpectral), CATEGORY("NOISE", emxNoise)
+};
+const int emxCategoryCount = sizeof(emxCategories) / sizeof(emxCategories[0]);
+
+static const SelectionItem emxWaveFormWaves[] = {
+  LEAF("Saw", 0), LEAF("Pulse", 1), LEAF("Tri", 2), LEAF("Sin", 3)
+};
+static const SelectionItem emxDualWaves[] = {
+  LEAF("Saw + Saw", 0), LEAF("Saw + Squ", 1), LEAF("Saw + Tri", 2), LEAF("Saw + Sin", 3), LEAF("Saw + Noise", 4),
+  LEAF("Squ + Saw", 5), LEAF("Squ + Squ", 6), LEAF("Squ + Tri", 7), LEAF("Squ + Sin", 8), LEAF("Squ + Noise", 9),
+  LEAF("Tri + Saw", 10), LEAF("Tri + Squ", 11), LEAF("Tri + Tri", 12), LEAF("Tri + Sin", 13), LEAF("Tri + Noise", 14),
+  LEAF("Sin + Saw", 15), LEAF("Sin + Squ", 16), LEAF("Sin + Tri", 17), LEAF("Sin + Sin", 18), LEAF("Sin + Noise", 19)
+};
+static const SelectionItem emxBasicWaves[] = {
+  LEAF("Saw", 0), LEAF("Square", 1), LEAF("Tri", 2), LEAF("Sin", 3)
+};
+static const SelectionItem emxUnisonWaves[] = {
+  LEAF("3Saw", 0), LEAF("4Saw", 1), LEAF("5Saw", 2), LEAF("6Saw", 3),
+  LEAF("3Squ", 4), LEAF("4Squ", 5), LEAF("5Squ", 6), LEAF("6Squ", 7),
+  LEAF("3Tri", 8), LEAF("4Tri", 9), LEAF("5Tri", 10), LEAF("6Tri", 11),
+  LEAF("3Sin", 12), LEAF("4Sin", 13), LEAF("5Sin", 14), LEAF("6Sin", 15)
+};
+static const SelectionItem emxShapingWaves[] = {
+  LEAF("Type 1", 0), LEAF("Type 2", 1)
+};
+static const SelectionItem emxCombWaves[] = {
+  LEAF("Saw", 0), LEAF("Squ", 1), LEAF("Tri", 2), LEAF("Sin", 3), LEAF("Noise", 4)
+};
+
+const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
+  const SelectionItem* options = NULL;
+  int optionCount = 0;
+  switch (static_cast<EMXModel>(model)) {
+    case EMXModel::waveForm:
+    case EMXModel::oscSync:
+    case EMXModel::vpmOsc:
+    case EMXModel::additiveOsc:
+      options = model == static_cast<uint8_t>(EMXModel::waveForm)
+        ? emxWaveFormWaves : emxBasicWaves;
+      optionCount = 4;
+      break;
+    case EMXModel::dualOsc:
+    case EMXModel::ringMod:
+    case EMXModel::crossMod:
+      options = emxDualWaves;
+      optionCount = 20;
+      break;
+    case EMXModel::chordOsc:
+      options = emxBasicWaves;
+      optionCount = 4;
+      break;
+    case EMXModel::unisonOsc:
+      options = emxUnisonWaves;
+      optionCount = 16;
+      break;
+    case EMXModel::waveShaping:
+      options = emxShapingWaves;
+      optionCount = 2;
+      break;
+    case EMXModel::combOsc:
+      options = emxCombWaves;
+      optionCount = 5;
+      break;
+    case EMXModel::formantOsc:
+    case EMXModel::noiseOsc:
+    case EMXModel::totalCount:
+      break;
+  }
+  if (count) *count = optionCount;
+  return options;
+}
+
+const char* emxEdit1Name(uint8_t model) {
+  static const char* names[] = {
+    "WaveForm", "OSCBlnce", "ChordNam", "Detune", "ModDepth", "WaveForm",
+    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate"
+  };
+  return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 1";
+}
+
+const char* emxEdit2Name(uint8_t model) {
+  static const char* names[] = {
+    "OSC2Ptch", "OSC2Ptch", "Voicing", "OSC1Ptch", "ModPitch", "ModPitch",
+    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color"
+  };
+  return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 2";
+}
+
 static const SelectionItem drumSynthBody[] = {
   LEAF("KICK", 0), LEAF("TOM", 4), LEAF("FM", 6), LEAF("CLAVE", 11)
 };
@@ -131,12 +235,29 @@ static bool catalogValid(const SelectionItem* categories, int count, int models)
 }
 
 bool modelCatalogsValid() {
-  return catalogValid(plaitsCategories, plaitsCategoryCount, 24) &&
-         catalogValid(plaitsAltCategories, plaitsAltCategoryCount, 24) &&
-         catalogValid(braidsCategories, braidsCategoryCount, 47) &&
-         catalogValid(drumSynthCategories, drumSynthCategoryCount, (int)DrumSynthEngine::totalCount) &&
-         catalogValid(mmeCategories, mmeCategoryCount, (int)MMEModel::totalCount) &&
-         catalogValid(sinteredCategories, sinteredCategoryCount, (int)SinteredModel::totalCount);
+  if (!catalogValid(plaitsCategories, plaitsCategoryCount, 24) ||
+      !catalogValid(plaitsAltCategories, plaitsAltCategoryCount, 24) ||
+      !catalogValid(braidsCategories, braidsCategoryCount, 47) ||
+      !catalogValid(emxCategories, emxCategoryCount, (int)EMXModel::totalCount) ||
+      !catalogValid(drumSynthCategories, drumSynthCategoryCount, (int)DrumSynthEngine::totalCount) ||
+      !catalogValid(mmeCategories, mmeCategoryCount, (int)MMEModel::totalCount) ||
+      !catalogValid(sinteredCategories, sinteredCategoryCount, (int)SinteredModel::totalCount))
+    return false;
+
+  for (int model = 0; model < (int)EMXModel::totalCount; ++model) {
+    int count = 0;
+    const SelectionItem* options = emxWaveOptions(static_cast<uint8_t>(model), &count);
+    if (count != emxWaveCount(static_cast<uint8_t>(model))) return false;
+    bool seen[20] = {};
+    for (int option = 0; option < count; ++option) {
+      const int value = options[option].value;
+      if (value < 0 || value >= count || seen[value]) return false;
+      seen[value] = true;
+    }
+    for (int option = 0; option < count; ++option)
+      if (!seen[option]) return false;
+  }
+  return true;
 }
 
 const char* modelCatalogName(InstrumentType type, int value) {
@@ -146,6 +267,10 @@ const char* modelCatalogName(InstrumentType type, int value) {
     case InstrumentType::Braids:
       categories = braidsCategories;
       categoryCount = braidsCategoryCount;
+      break;
+    case InstrumentType::EMX:
+      categories = emxCategories;
+      categoryCount = emxCategoryCount;
       break;
     case InstrumentType::Plaits:
       categories = plaitsCategories;

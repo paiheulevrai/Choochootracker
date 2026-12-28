@@ -272,6 +272,9 @@ enum FX : FXId {
   fxCLP9, fxCLP10, fxCLP11, fxCLP12,
   fxCLP13, fxCLP14, fxCLP15, fxCLP16,
 
+  // EMX synth controls. Appended to preserve project FX IDs.
+  fxEMD, fxEM1, fxEM2, fxEMC, fxEMR, fxEMW,
+
   // Total count - must be last
   fxTotalCount
 };

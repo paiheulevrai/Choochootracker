@@ -10,6 +10,7 @@
 #include "stop_transition.h"
 
 class BraidsVoice;
+class EMXVoice;
 class SampleVoice;
 class SoundbankVoice;
 class SCWFVoice;
@@ -161,6 +162,7 @@ struct ChipNomadState {
   int mixBufferSize;
   int aySampleDithering;
   BraidsVoice* braidsVoices[VOICE_OWNER_COUNT][CHORD_MAX_VOICES];
+  EMXVoice* emxVoices[VOICE_OWNER_COUNT][CHORD_MAX_VOICES];
   uint8_t braidsBits, braidsDrift, braidsSignature;
   uint32_t braidsSignatureSeed;
   SoundbankVoice* soundbankVoices[VOICE_OWNER_COUNT][CHORD_MAX_VOICES];

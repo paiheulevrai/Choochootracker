@@ -5,6 +5,7 @@
 #include "project_utils.h"
 #include "import/import_vt2.h"
 #include "synth/multimode_filter.h"
+#include "synth/emx_voice.h"
 #include "screen_project.h"
 
 #include <cstring>
@@ -123,6 +124,64 @@ TEST_CASE("Beads reverb settings survive save and load") {
   CHECK(loaded.beadsReverbTime == 77);
   CHECK(loaded.beadsReverbTone == 201);
   CHECK(loaded.beadsReverbHighpassCutoffHz == 900);
+}
+
+TEST_CASE("EMX instrument settings and lane FX survive save and load") {
+  Project saved, loaded;
+  projectInit(&saved);
+  projectInit(&loaded);
+  fillFXNames();
+  saved.chipsCount = saved.tracksCount = 1;
+  saved.chipType = ChipType::AY;
+  std::strcpy(saved.pitchTable.name, "EMX test");
+  Instrument* emx = &saved.instruments[0];
+  REQUIRE(getInstrumentFunctions(InstrumentType::EMX).init(emx) == 0);
+  saved.phrases[0].rows[0].note = 48;
+  saved.phrases[0].rows[0].instrument = 0;
+  emx->chip.emx.model = static_cast<uint8_t>(EMXModel::dualOsc);
+  emx->chip.emx.wave = 17;
+  emx->chip.emx.edit1 = 12345;
+  emx->chip.emx.edit2 = 23456;
+  emx->chip.emx.filterCutoffHz = 4321;
+  emx->chip.emx.release = 77;
+  saved.phrases[0].rows[0].fx[0] = {fxEMW, 0x7f};
+  const char* path = "build/tests/emx_instrument_io.cct";
+  INFO(projectFileError);
+  REQUIRE(projectSave(&saved, path) == 0);
+  REQUIRE(projectLoad(&loaded, path) == 0);
+  const InstrumentEMX& result = loaded.instruments[0].chip.emx;
+  CHECK(loaded.instruments[0].type == InstrumentType::EMX);
+  CHECK(result.model == static_cast<uint8_t>(EMXModel::dualOsc));
+  CHECK(result.wave == 17);
+  CHECK(result.edit1 == 12345);
+  CHECK(result.edit2 == 23456);
+  CHECK(result.filterCutoffHz == 4321);
+  CHECK(result.release == 77);
+  CHECK(loaded.phrases[0].rows[0].fx[0].command == fxEMW);
+  CHECK(loaded.phrases[0].rows[0].fx[0].value == 0x7f);
+  std::remove(path);
+}
+
+TEST_CASE("EMX WAVE motion uses the model's discrete selector range") {
+  Instrument instrument{};
+  REQUIRE(getInstrumentFunctions(InstrumentType::EMX).init(&instrument) == 0);
+  instrument.chip.emx.model = static_cast<uint8_t>(EMXModel::dualOsc);
+  FXId fx;
+  int base;
+  int range;
+  InstrumentMotionValue value;
+
+  instrument.chip.emx.wave = 0;
+  REQUIRE(instrumentMotionDestination(&instrument, 7, &fx, &base, &range, &value));
+  CHECK(fx == fxEMW);
+  CHECK(base == 0);
+  CHECK(range == 19);
+  CHECK(value == InstrumentMotionValue::raw);
+
+  instrument.chip.emx.wave = 19;
+  REQUIRE(instrumentMotionDestination(&instrument, 7, &fx, &base, &range, &value));
+  CHECK(base == 255);
+  CHECK(range == 19);
 }
 
 TEST_CASE("MIDI legato and length FX survive save and load") {

@@ -536,6 +536,7 @@ void setupInstrument(PlaybackState* state, int trackIdx) {
       setupInstrumentAYSample(state, trackIdx);
       break;
     case InstrumentType::Braids:
+    case InstrumentType::EMX:
     case InstrumentType::Plaits:
     case InstrumentType::PlaitsAlt:
     case InstrumentType::Sample:

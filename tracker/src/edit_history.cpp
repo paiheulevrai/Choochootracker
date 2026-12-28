@@ -64,6 +64,7 @@ const AppScreen* menuOwner = nullptr;
 int model(const Instrument& i) {
   switch (i.type) {
     case InstrumentType::Braids: return i.chip.braids.model;
+    case InstrumentType::EMX: return i.chip.emx.model;
     case InstrumentType::Plaits:
     case InstrumentType::PlaitsAlt: return i.chip.plaits.engine;
     case InstrumentType::MME: return int(i.chip.mme.model);

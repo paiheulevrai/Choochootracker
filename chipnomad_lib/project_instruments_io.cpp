@@ -10,6 +10,7 @@
 #include "simple_chip_presets.h"
 #include "project_io_common.h"
 #include "synth/sample_voice.h"
+#include "synth/emx_voice.h"
 #include "synth/sr_wavetable_loader.h"
 #include "synth/multimode_filter.h"
 #include <stdio.h>
@@ -352,6 +353,20 @@ static int loadInstrumentBraids(FILE* file, Instrument* instrument) {
     else if (strncmp(line, "- Timbre: ", 10) == 0) sscanf(line, "- Timbre: %hu", &braids->timbre);
     else if (strncmp(line, "- Color: ", 9) == 0) sscanf(line, "- Color: %hu", &braids->color);
     else loadVoicePostSetting(line, braids);
+    consumeLine(file);
+  }
+}
+
+static int loadInstrumentEMX(FILE* file, Instrument* instrument) {
+  InstrumentEMX* emx = &instrument->chip.emx;
+  while (1) {
+    char* line = peekLine(file);
+    if (line == NULL || line[0] == '#') return 0;
+    if (strncmp(line, "- Model: ", 9) == 0) sscanf(line, "- Model: %hhu", &emx->model);
+    else if (strncmp(line, "- Wave: ", 8) == 0) sscanf(line, "- Wave: %hhu", &emx->wave);
+    else if (strncmp(line, "- Edit 1: ", 10) == 0) sscanf(line, "- Edit 1: %hu", &emx->edit1);
+    else if (strncmp(line, "- Edit 2: ", 10) == 0) sscanf(line, "- Edit 2: %hu", &emx->edit2);
+    else loadVoicePostSetting(line, emx);
     consumeLine(file);
   }
 }
@@ -942,6 +957,9 @@ int instrumentLoadData(FILE* file, Instrument* instrument, Project* p) {
       case InstrumentType::Braids:
         if (loadInstrumentBraids(file, instrument)) return 1;
         break;
+      case InstrumentType::EMX:
+        if (loadInstrumentEMX(file, instrument)) return 1;
+        break;
       case InstrumentType::AChChid:
         if (loadInstrumentAChChid(file, instrument)) return 1;
         break;
@@ -1016,6 +1034,15 @@ int instrumentLoadData(FILE* file, Instrument* instrument, Project* p) {
   if (instrument->type == InstrumentType::Braids &&
       instrument->chip.braids.filterCutoffHz > FILTER_CUTOFF_MAX_HZ) {
     instrument->chip.braids.filterCutoffHz = FILTER_CUTOFF_MAX_HZ;
+  } else if (instrument->type == InstrumentType::EMX) {
+    InstrumentEMX* emx = &instrument->chip.emx;
+    if (emx->model >= static_cast<uint8_t>(EMXModel::totalCount))
+      emx->model = static_cast<uint8_t>(EMXModel::waveForm);
+    if (emx->wave >= emxWaveCount(emx->model)) emx->wave = 0;
+    if (emx->edit1 > 32767) emx->edit1 = 32767;
+    if (emx->edit2 > 32767) emx->edit2 = 32767;
+    if (emx->filterCutoffHz > FILTER_CUTOFF_MAX_HZ)
+      emx->filterCutoffHz = FILTER_CUTOFF_MAX_HZ;
   } else if ((instrument->type == InstrumentType::Plaits || instrument->type == InstrumentType::PlaitsAlt) &&
              instrument->chip.plaits.filterCutoffHz > FILTER_CUTOFF_MAX_HZ) {
     instrument->chip.plaits.filterCutoffHz = FILTER_CUTOFF_MAX_HZ;
@@ -1140,6 +1167,16 @@ static int saveInstrumentBraids(FILE* file, Instrument* instrument) {
   fprintf(file, "- Timbre: %hu\n", braids->timbre);
   fprintf(file, "- Color: %hu\n", braids->color);
   saveVoicePostSettings(file, braids);
+  return 0;
+}
+
+static int saveInstrumentEMX(FILE* file, Instrument* instrument) {
+  InstrumentEMX* emx = &instrument->chip.emx;
+  fprintf(file, "- Model: %hhu\n", emx->model);
+  fprintf(file, "- Wave: %hhu\n", emx->wave);
+  fprintf(file, "- Edit 1: %hu\n", emx->edit1);
+  fprintf(file, "- Edit 2: %hu\n", emx->edit2);
+  saveVoicePostSettings(file, emx);
   return 0;
 }
 
@@ -1369,6 +1406,9 @@ int instrumentSaveData(FILE* file, int idx, Instrument* instrument) {
       break;
     case InstrumentType::Braids:
       saveInstrumentBraids(file, instrument);
+      break;
+    case InstrumentType::EMX:
+      saveInstrumentEMX(file, instrument);
       break;
     case InstrumentType::AChChid:
       saveInstrumentAChChid(file, instrument);

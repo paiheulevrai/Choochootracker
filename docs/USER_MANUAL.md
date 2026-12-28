@@ -1202,6 +1202,39 @@ Global Braids settings are available in the app settings:
 - **DRFT**: adds oscillator pitch instability
 - **SIGN**: reproduces the original Braids waveform-imperfection algorithm
 
+### EMX
+
+**EMX** is a lightweight, clean-room synth inspired by the Korg EMX-1 oscillator
+section. Select one of its 13 modeled oscillator types from the categorized
+**Model** picker. The two macros provide model-specific timbral controls inspired
+by the EMX EDIT 1 / EDIT 2 controls; their mappings are approximations, not a
+component-accurate transcription.
+
+| Model | WAVE choices | EDIT 1 | EDIT 2 |
+|---|---|---|---|
+| `WAVE FORM` | Saw, pulse, triangle, sine | Waveform shape | Oscillator 2 pitch, ±2 octaves |
+| `DUAL OSC` | 20 oscillator 1/2 waveform pairs | Oscillator balance | Oscillator 2 pitch, ±2 octaves |
+| `CHORD OSC` | Saw, square, triangle, sine | 16 chord names | Chord voicing, -3 to +3 |
+| `UNISON OSC` | 3-6 voices in saw, square, triangle, or sine | Detune | Oscillator 1 pitch, ±2 octaves |
+| `RING MOD` | 20 oscillator 1/2 waveform pairs | Dry/ring balance | Modulator pitch, ±2 octaves |
+| `OSC SYNC` | Slave saw, pulse, triangle, or sine | Slave waveform shape | Slave pitch, 0-4 octaves |
+| `CROSS MOD` | 20 oscillator 1/2 waveform pairs | Modulation depth | Modulator pitch, ±2 octaves |
+| `VPM OSC` | Saw, square, triangle, sine carrier | VPM depth | Modulator harmonic, 0.25-32 |
+| `WAVE SHAPING` | Type 1 or Type 2 | Waveshaping depth | Oscillator 2 pitch, ±2 octaves |
+| `ADDITIVE OSC` | Saw, square, triangle, sine | Oscillator 2 harmonic, 0.25-32 | Oscillator 3 harmonic, 0.25-32 |
+| `COMB OSC` | Saw, square, triangle, sine, noise | Feedback | Comb pitch, 0-4 octaves |
+| `FORMANT OSC` | None | Formant width | Formant offset, ±2 octaves |
+| `NOISE OSC` | None | Noise rate | LPF/HPF color |
+
+WAVE is a separate selector when the model offers choices. The tracker stores
+EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
+the selected model.
+
+PCM oscillator types and Audio In are not included. EMX uses ChooChooTracker's
+standard multimode filter and ADSR envelope; the engine does not include the
+groovebox sequencer or its effects and is not a cycle-accurate hardware
+emulation.
+
 ### aChChid
 
 **aChChid** is a monophonic acid bass engine based on Open303. `Square` and `Saw` use its native TB-303 oscillator, filter, envelope and accent behaviour. `Braids` and `SID` replace only the oscillator, then continue through the same 303 filter and amplifier path. Braids offers Model, Timbre, Color and Shaper. SID offers Shape (triangle, saw, pulse, noise or the four SID waveform combinations), Width (pulse width) and Shaper. Width affects only forms containing a pulse. Shaper progresses from soft saturation into wavefolding. SID does not use the SID chip's filter or envelope. aChChid does not use ChooChooTracker's unified post-filter or ADSR.

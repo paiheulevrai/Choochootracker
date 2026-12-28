@@ -644,7 +644,7 @@ void handleNoteOff(PlaybackState* state, int trackIdx) {
 
   track->note.noteReleased = 1;
 
-  int isModernVoice = instType == InstrumentType::Braids ||
+  int isModernVoice = instType == InstrumentType::Braids || instType == InstrumentType::EMX ||
     instType == InstrumentType::SoundFont || instType == InstrumentType::Plaits || instType == InstrumentType::PlaitsAlt || instType == InstrumentType::Sample ||
     instType == InstrumentType::DrumSynth || instType == InstrumentType::DigiSophie || instType == InstrumentType::MME || instType == InstrumentType::Sintered ||
     instType == InstrumentType::AudioIn;
@@ -1497,6 +1497,7 @@ static void handleInstrument(PlaybackState* state, int trackIdx) {
     handleInstrumentAYSample(state, trackIdx);
     break;
   case InstrumentType::Braids:
+  case InstrumentType::EMX:
   case InstrumentType::Plaits:
   case InstrumentType::PlaitsAlt:
   case InstrumentType::SoundFont:

@@ -45,6 +45,7 @@ enum class InstrumentType : uint8_t {
   DigiSophie = 32,
   Bass808 = 33,           // Modern 808 sustained bass synth (NOT a TR-808 kick recreation)
   Clap = 34,
+  EMX = 35,
   totalCount,
 };
 
@@ -459,6 +460,13 @@ struct InstrumentPlaits : InstrumentVoicePostSettings {
   uint8_t envelopeMode; // 0: TRIG/LPG, 2: post-VCA ADSR (1 loads as legacy VCA)
 };
 
+struct InstrumentEMX : InstrumentVoicePostSettings {
+  uint8_t model;
+  uint8_t wave;
+  uint16_t edit1;
+  uint16_t edit2;
+};
+
 #define PROJECT_SAMPLE_PATH_LENGTH 255
 
 // Maximum number of slices per sample (all slice modes, plan decision D7).
@@ -667,6 +675,7 @@ union InstrumentChipData {
   InstrumentSCWF scwf;
   InstrumentBYOWTBL byowtbl;
   InstrumentPlaits plaits;
+  InstrumentEMX emx;
   InstrumentAChChid achchid;
   InstrumentDrumSynth drumSynth;
   InstrumentMME mme;
@@ -725,7 +734,7 @@ struct InstrumentFunctions {
 // This is metadata, not an audio abstraction: renderers keep their typed
 // paths while screens, validation and motion routing share this one catalogue.
 enum class InstrumentCategory : uint8_t { none, chip, sample, synth, drums, utility, fm };
-enum class InstrumentScreenKind : uint8_t { none, ay1, ay2, aySample, braids, sample, scwf, byowtbl, plaits, achchid, drumSynth, mme, sintered, midi, opll, opl, simpleChip, dx7, soundfont, monk, audioIn, layer, bass808, clap };
+enum class InstrumentScreenKind : uint8_t { none, ay1, ay2, aySample, braids, sample, scwf, byowtbl, plaits, achchid, drumSynth, mme, sintered, midi, opll, opl, simpleChip, dx7, soundfont, monk, audioIn, layer, bass808, clap, emx };
 enum class InstrumentMotionValue : uint8_t { raw, speed, cutoff };
 
 static constexpr FXId instrumentNoFX = FX_ID_EMPTY;

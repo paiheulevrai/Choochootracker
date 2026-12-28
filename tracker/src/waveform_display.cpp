@@ -9,6 +9,7 @@
 #include "sid_patch.h"
 #include "playback_chips.h"
 #include "synth/braids_voice.h"
+#include "synth/emx_voice.h"
 #include "synth/achchid_voice.h"
 #include "synth/plaits_voice.h"
 #include "synth/plaits_alt_voice.h"
@@ -506,6 +507,22 @@ void renderBraidsPreview(Bitmap* bitmap, const InstrumentBraids* instrument) {
   voice.setParameters(instrument->timbre, instrument->color);
   voice.setGain(1.0f);
   voice.strike();
+  voice.render(samples, sizeof(samples) / sizeof(samples[0]));
+  renderFloatPreview(bitmap, samples, sizeof(samples) / sizeof(samples[0]));
+}
+
+void renderEMXPreview(Bitmap* bitmap, const InstrumentEMX* instrument) {
+  if (!instrument) { if (bitmap) gfxBitmapClear(bitmap); return; }
+  float samples[768];
+  EMXVoice voice;
+  voice.init();
+  voice.setModel(instrument->model);
+  if (emxWaveCount(instrument->model)) voice.setWave(instrument->wave);
+  voice.setPitch(72.0f);
+  voice.setParameters(instrument->edit1, instrument->edit2);
+  voice.setGain(1.0f);
+  voice.setEnvelope(0.0f, 0.0f, 1.0f, 0.0f);
+  voice.noteOn();
   voice.render(samples, sizeof(samples) / sizeof(samples[0]));
   renderFloatPreview(bitmap, samples, sizeof(samples) / sizeof(samples[0]));
 }

@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 TEST_CASE("Song stop preserves audio and declicks across engine families") {
- for(auto type:{InstrumentType::SoundFont,InstrumentType::OPLL,InstrumentType::DX7,InstrumentType::Monk,InstrumentType::Braids,InstrumentType::SegaPSG,InstrumentType::AY1}){
+ for(auto type:{InstrumentType::SoundFont,InstrumentType::OPLL,InstrumentType::DX7,InstrumentType::Monk,InstrumentType::Braids,InstrumentType::EMX,InstrumentType::SegaPSG,InstrumentType::AY1}){
   auto s=std::unique_ptr<ChipNomadState,decltype(&chipnomadDestroy)>(chipnomadCreate(),chipnomadDestroy);
   CAPTURE(int(type));
   REQUIRE(projectLoad(&s->project,"packaging/common/projects/gm-midi-demo.cct")==0);
@@ -73,6 +73,7 @@ TEST_CASE("Project voice pools follow the instruments while playback remains saf
   CHECK(state->sampleVoices[0][0] == nullptr);
   CHECK(state->dx7Parts[0] == nullptr);
   CHECK(state->braidsVoices[0][0] == nullptr);
+  CHECK(state->emxVoices[0][0] == nullptr);
   std::vector<float> audio(256);
   std::fill(audio.begin(), audio.end(), 1.0f);
   chipnomadRender(state.get(), audio.data(), 128);
@@ -82,21 +83,26 @@ TEST_CASE("Project voice pools follow the instruments while playback remains saf
   getInstrumentFunctions(InstrumentType::Sample).init(&sample);
   auto& dx7 = state->project.instruments[1];
   getInstrumentFunctions(InstrumentType::DX7).init(&dx7);
+  auto& emx = state->project.instruments[2];
+  getInstrumentFunctions(InstrumentType::EMX).init(&emx);
   chipnomadInitChips(state.get(), 48000, nullptr);
   CHECK(state->sampleVoices[0][0] != nullptr);
   CHECK(state->dx7Parts[0] != nullptr);
   CHECK(state->dx7Voices[0][0] != nullptr);
   CHECK(state->braidsVoices[0][0] == nullptr);
+  CHECK(state->emxVoices[0][0] != nullptr);
   std::fill(audio.begin(), audio.end(), 1.0f);
   chipnomadRender(state.get(), audio.data(), 128);
   CHECK(std::all_of(audio.begin(), audio.end(), [](float sample) { return sample == 0.0f; }));
 
   instrumentClear(&sample);
   instrumentClear(&dx7);
+  instrumentClear(&emx);
   chipnomadInitChips(state.get(), 48000, nullptr);
   CHECK(state->sampleVoices[0][0] == nullptr);
   CHECK(state->dx7Parts[0] == nullptr);
   CHECK(state->dx7Voices[0][0] == nullptr);
+  CHECK(state->emxVoices[0][0] == nullptr);
   std::fill(audio.begin(), audio.end(), 1.0f);
   chipnomadRender(state.get(), audio.data(), 128);
   CHECK(std::all_of(audio.begin(), audio.end(), [](float sample) { return sample == 0.0f; }));
@@ -120,4 +126,10 @@ TEST_CASE("A new synth pool can be prepared without changing the playing project
   CHECK(state->braidsVoices[0][0] == playingVoice);
   CHECK(state->audioProject.instruments[0].type == InstrumentType::Braids);
   CHECK(chipnomadPrepareInstrumentVoices(state.get(), InstrumentType::Plaits) == nullptr);
+  CHECK(chipnomadCanSwitchInstrumentLive(InstrumentType::EMX));
+  auto* preparedEMX = chipnomadPrepareInstrumentVoices(state.get(), InstrumentType::EMX);
+  REQUIRE(preparedEMX);
+  chipnomadInstallInstrumentVoices(state.get(), preparedEMX);
+  CHECK(state->emxVoices[0][0] != nullptr);
+  CHECK(state->braidsVoices[0][0] == playingVoice);
 }

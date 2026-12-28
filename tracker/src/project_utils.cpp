@@ -82,6 +82,8 @@ const char* instrumentTypeName(InstrumentType type) {
       return "AY Sample";
     case InstrumentType::Braids:
       return "Braids";
+    case InstrumentType::EMX:
+      return "EMX";
     case InstrumentType::SoundFont: return "SOUNDFONT";
     case InstrumentType::Sample:
       return "Sampler";

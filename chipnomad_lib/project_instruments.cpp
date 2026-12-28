@@ -3,6 +3,7 @@
 #include <mutex>
 #include <vector>
 #include "project_instruments.h"
+#include "synth/emx_voice.h"
 
 namespace {
 struct ClapStatePool {
@@ -237,6 +238,11 @@ static const char* modNameBraids(int modIndex) {
   return names[modIndex];
 }
 
+static const char* modNameEMX(int modIndex) {
+  static const char *names[] = {"Off", "Volume", "Pitch", "EDIT 1", "EDIT 2", "Cutoff", "Reso", "WAVE"};
+  return names[modIndex];
+}
+
 static void initVoicePostSettings(InstrumentVoicePostSettings* post) {
   post->filterEnabled = 1;
   post->filterCharacter = 2;
@@ -276,6 +282,21 @@ static int initBraidsInstrument(Instrument* instrument) {
 }
 
 static int freeBraidsInstrument(Instrument* instrument) {
+  freeCommon(instrument);
+  return 0;
+}
+
+static int initEMXInstrument(Instrument* instrument) {
+  initCommon(instrument);
+  instrument->type = InstrumentType::EMX;
+  instrument->chip.emx.wave = 0;
+  instrument->chip.emx.edit1 = 16384;
+  instrument->chip.emx.edit2 = 16384;
+  initVoicePostSettings(&instrument->chip.emx);
+  return 0;
+}
+
+static int freeEMXInstrument(Instrument* instrument) {
   freeCommon(instrument);
   return 0;
 }
@@ -603,6 +624,7 @@ static const InstrumentModDestination destAYSample[] = {N, D("Volume",instrument
 static const InstrumentModDestination destBraids[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Timbre",fxBTM,16384,InstrumentMotionValue::raw),D("Color",fxBCL,16384,InstrumentMotionValue::raw),D("Cutoff",fxBCF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxBRS,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destSample[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Start",fxSST,255,InstrumentMotionValue::raw),D("End",fxSEN,255,InstrumentMotionValue::raw),D("Speed",fxSSP,500,InstrumentMotionValue::speed),D("Loop",fxSLP,4,InstrumentMotionValue::raw),D("Cutoff",fxSCF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxSRS,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destPlaits[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Harmonic",fxPHA,16384,InstrumentMotionValue::raw),D("Timbre",fxPTM,16384,InstrumentMotionValue::raw),D("Morph",fxPMO,16384,InstrumentMotionValue::raw),D("AuxMix",fxPAX,255,InstrumentMotionValue::raw),D("Cutoff",fxPCF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxPRS,255,InstrumentMotionValue::raw)};
+static const InstrumentModDestination destEMX[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("EDIT 1",fxEM1,32767,InstrumentMotionValue::raw),D("EDIT 2",fxEM2,32767,InstrumentMotionValue::raw),D("Cutoff",fxEMC,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxEMR,255,InstrumentMotionValue::raw),D("WAVE",fxEMW,19,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destSCWF[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Detune",fxSDT,255,InstrumentMotionValue::raw),D("Mix",fxSMX,255,InstrumentMotionValue::raw),D("Cutoff",fxSCF2,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxSRS2,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destBYOWTBL[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),O("Detune",fxSDT,255,InstrumentMotionValue::raw,5),O("Mix",fxSMX,255,InstrumentMotionValue::raw,6),O("Index A",fxBIA,255,InstrumentMotionValue::raw,3),O("Index B",fxBIB,255,InstrumentMotionValue::raw,4),D("Cutoff",fxSCF2,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxSRS2,255,InstrumentMotionValue::raw)};
 static const InstrumentModDestination destAChChid[] = {N,D("Volume",instrumentNoFX,255,InstrumentMotionValue::raw),D("Pitch",instrumentNoFX,0,InstrumentMotionValue::raw),D("Cutoff",fxACF,FILTER_CUTOFF_MAX_HZ,InstrumentMotionValue::cutoff),D("Reso",fxARS,255,InstrumentMotionValue::raw),D("EnvMod",fxAEM,255,InstrumentMotionValue::raw),D("Decay",fxADC,255,InstrumentMotionValue::raw),D("Accent",fxAAC,255,InstrumentMotionValue::raw),O("Timbre",fxATM,16384,InstrumentMotionValue::raw,3),O("Color",fxACL,16384,InstrumentMotionValue::raw,4)};
@@ -640,6 +662,7 @@ static const InstrumentFX fxClap[]={
   F(fxCLP9,"C09"),F(fxCLP10,"C10"),F(fxCLP11,"C11"),F(fxCLP12,"C12"),
   F(fxCLP13,"C13"),F(fxCLP14,"C14"),F(fxCLP15,"C15"),F(fxCLP16,"C16")
 };
+static const InstrumentFX fxEMX[] = {F(fxEMD,"EMD"),F(fxEM1,"EM1"),F(fxEM2,"EM2"),F(fxEMC,"EMC"),F(fxEMR,"EMR"),F(fxEMW,"EMW")};
 static const InstrumentFX fxMidi[]={F(fxMC1,"MC1"),F(fxMC2,"MC2"),F(fxMC3,"MC3"),F(fxMC4,"MC4"),F(fxMLG,"MLG"),F(fxMLN,"MLN")};
 #undef F
 #define COUNT(a) (uint8_t)(sizeof(a) / sizeof((a)[0]))
@@ -680,6 +703,7 @@ static const InstrumentDefinition instrumentDefinitions[] = {
   {"DigiSophie",InstrumentCategory::drums,InstrumentScreenKind::drumSynth,destDigiSophie,COUNT(destDigiSophie),fxDrumSynth,COUNT(fxDrumSynth),{10,modNameDigiSophie,initDigiSophieInstrument,freeDrumSynthInstrument,1,0}},
   {"Fatty",InstrumentCategory::synth,InstrumentScreenKind::bass808,destBass808,COUNT(destBass808),fxBass808,COUNT(fxBass808),{9,modNameBass808,initBass808Instrument,freeBass808Instrument,1,0}},
   {"CLAP",InstrumentCategory::synth,InstrumentScreenKind::clap,destClap,COUNT(destClap),fxClap,COUNT(fxClap),{2,modNameClap,initClapInstrument,freeClapInstrument,0,0}},
+  {"EMX",InstrumentCategory::synth,InstrumentScreenKind::emx,destEMX,COUNT(destEMX),fxEMX,COUNT(fxEMX),{7,modNameEMX,initEMXInstrument,freeEMXInstrument,1,0}},
 };
 #undef COUNT
 
@@ -817,6 +841,7 @@ InstrumentVoicePostSettings* instrumentVoicePostSettings(Instrument* instrument)
     case InstrumentType::BYOWTBL: return &instrument->chip.byowtbl;
     case InstrumentType::Plaits:
     case InstrumentType::PlaitsAlt: return &instrument->chip.plaits;
+    case InstrumentType::EMX: return &instrument->chip.emx;
     case InstrumentType::DigiSophie:
     case InstrumentType::DrumSynth: return &instrument->chip.drumSynth;
     case InstrumentType::MME: return &instrument->chip.mme;
@@ -861,6 +886,14 @@ int instrumentMotionDestination(const Instrument* instrument, int destination, F
       *base = destination == 3 ? (instrument->chip.braids.timbre + 64) / 129 : destination == 4 ? (instrument->chip.braids.color + 64) / 129 : destination == 5 ? instrument->chip.braids.filterCutoffHz : instrument->chip.braids.filterResonance; break;
     case InstrumentType::Plaits: case InstrumentType::PlaitsAlt:
       *base = destination == 3 ? (instrument->chip.plaits.harmonics + 64) / 129 : destination == 4 ? (instrument->chip.plaits.timbre + 64) / 129 : destination == 5 ? (instrument->chip.plaits.morph + 64) / 129 : destination == 6 ? instrument->chip.plaits.auxMix : destination == 7 ? instrument->chip.plaits.filterCutoffHz : instrument->chip.plaits.filterResonance; break;
+    case InstrumentType::EMX:
+      *base = destination == 3 ? (instrument->chip.emx.edit1 + 64) / 129 :
+        destination == 4 ? (instrument->chip.emx.edit2 + 64) / 129 :
+        destination == 5 ? instrument->chip.emx.filterCutoffHz :
+        destination == 6 ? instrument->chip.emx.filterResonance :
+        emxWaveCount(instrument->chip.emx.model) > 1
+          ? instrument->chip.emx.wave * 255 / (emxWaveCount(instrument->chip.emx.model) - 1) : 0;
+      break;
     case InstrumentType::AudioIn:
       *base = destination == 2 ? instrument->chip.audioIn.filterCutoffHz : instrument->chip.audioIn.filterResonance; break;
     case InstrumentType::Sample:
@@ -980,6 +1013,14 @@ int instrumentSetCCDestination(Instrument* instrument, int destination, uint8_t 
       else if (destination == 6) instrument->chip.plaits.auxMix = value;
       else if (destination == 7) instrument->chip.plaits.filterCutoffHz = value;
       else if (destination == 8) instrument->chip.plaits.filterResonance = value;
+      else return 0;
+      break;
+    case InstrumentType::EMX:
+      if (destination == 3) instrument->chip.emx.edit1 = value;
+      else if (destination == 4) instrument->chip.emx.edit2 = value;
+      else if (destination == 5) instrument->chip.emx.filterCutoffHz = value;
+      else if (destination == 6) instrument->chip.emx.filterResonance = value;
+      else if (destination == 7) instrument->chip.emx.wave = value;
       else return 0;
       break;
     case InstrumentType::SCWF:

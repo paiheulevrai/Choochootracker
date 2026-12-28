@@ -7,6 +7,7 @@
 #include "playback.h"
 #include "playback_internal.h"
 #include "synth/braids_voice.h"
+#include "synth/emx_voice.h"
 #include "synth/sample_voice.h"
 #include "synth/soundbank_voice.h"
 #include "synth/scwf_voice.h"
@@ -65,6 +66,7 @@ static constexpr bool kOptimizeEffectBuses = true;
 
 static void detectAYPitchConflicts(ChipNomadState* state);
 static void updateBraidsVoices(ChipNomadState* state);
+static void updateEMXVoices(ChipNomadState* state);
 static void updateSampleVoices(ChipNomadState* state);
 static void updateAudioInputVoices(ChipNomadState* state);
 static void updateSoundbankVoices(ChipNomadState* state);
@@ -1380,6 +1382,7 @@ static void retireLayerTracks(ChipNomadState* state) {
       active = ownerVoicesActive(state->sampleVoices, owner) ||
         ownerVoicesActive(state->soundbankVoices, owner) ||
         ownerVoicesActive(state->braidsVoices, owner) ||
+        ownerVoicesActive(state->emxVoices, owner) ||
         ownerVoicesActive(state->audioInputVoices, owner) ||
         ownerVoicesActive(state->scwfVoices, owner) ||
         ownerVoicesActive(state->plaitsVoices, owner) ||
@@ -1790,6 +1793,7 @@ void chipnomadDestroy(ChipNomadState* state) {
   for (int i = 0; i < VOICE_OWNER_COUNT; i++) {
     for (int voice = 0; voice < CHORD_MAX_VOICES; ++voice) {
       delete state->braidsVoices[i][voice];
+      delete state->emxVoices[i][voice];
       delete state->soundbankVoices[i][voice];
       delete state->sampleVoices[i][voice];
       delete state->audioInputVoices[i][voice];
@@ -1898,7 +1902,7 @@ static InstrumentType voicePoolType(InstrumentType type) {
 bool chipnomadCanSwitchInstrumentLive(InstrumentType type) {
   switch (voicePoolType(type)) {
     case InstrumentType::none:
-    case InstrumentType::Braids: case InstrumentType::Plaits:
+    case InstrumentType::Braids: case InstrumentType::EMX: case InstrumentType::Plaits:
     case InstrumentType::PlaitsAlt: case InstrumentType::AChChid:
     case InstrumentType::DrumSynth: case InstrumentType::MME:
     case InstrumentType::Sintered: case InstrumentType::Monk: case InstrumentType::AudioIn:
@@ -1921,6 +1925,8 @@ PreparedInstrumentVoices* chipnomadPrepareInstrumentVoices(ChipNomadState* state
   switch (type) {
     case InstrumentType::Braids:
       prepareMissingVoices(prepared, state->braidsVoices, rate); break;
+    case InstrumentType::EMX:
+      prepareMissingVoices(prepared, state->emxVoices, rate); break;
     case InstrumentType::Plaits:
       prepareMissingVoices(prepared, state->plaitsVoices, rate); break;
     case InstrumentType::PlaitsAlt:
@@ -2005,6 +2011,7 @@ void chipnomadInstallInstrumentVoices(ChipNomadState* state, PreparedInstrumentV
       chipnomadSetBraidsSettings(state, state->braidsBits, state->braidsDrift,
         state->braidsSignature, state->braidsSignatureSeed);
       break;
+    case InstrumentType::EMX: installVoices(state->emxVoices, prepared); break;
     case InstrumentType::Plaits: installVoices(state->plaitsVoices, prepared); break;
     case InstrumentType::PlaitsAlt: installVoices(state->plaitsAltVoices, prepared); break;
     case InstrumentType::AChChid: installVoices(state->achchidVoices, prepared); break;
@@ -2116,6 +2123,7 @@ void chipnomadInitChips(ChipNomadState* state, int sampleRate, ChipFactory facto
   state->audioCrossDC = expf(-6.283185307f * 5.0f / rate);
   memset(state->audioCrossState, 0, sizeof(state->audioCrossState));
   syncVoicePool(state->braidsVoices, has(InstrumentType::Braids), inLayer(InstrumentType::Braids), rate, voiceTracks);
+  syncVoicePool(state->emxVoices, has(InstrumentType::EMX), inLayer(InstrumentType::EMX), rate, voiceTracks);
   if (state->braidsVoices[0][0]) chipnomadSetBraidsSettings(state, state->braidsBits,
     state->braidsDrift, state->braidsSignature, state->braidsSignatureSeed);
   syncVoicePool(state->soundbankVoices, has(InstrumentType::SoundFont), inLayer(InstrumentType::SoundFont), rate, voiceTracks);
@@ -2462,7 +2470,7 @@ static void updateAudioRateModulations(ChipNomadState* state, int frames) {
 static void updateInstrumentVoices(ChipNomadState* state, uint64_t dueMicros) {
   updateSoundbankVoices(state);
   updateSampleVoices(state); updateAudioInputVoices(state); updateSCWFVoices(state); updateBraidsVoices(state);
-  updatePlaitsVoices(state); updatePlaitsAltVoices(state); updateAChChidVoices(state); updateDrumSynthVoices(state);
+  updateEMXVoices(state); updatePlaitsVoices(state); updatePlaitsAltVoices(state); updateAChChidVoices(state); updateDrumSynthVoices(state);
   updateMMEVoices(state); updateMonkVoices(state); updateSinteredVoices(state); updateBass808Voices(state);
   updateOPLLVoices(state); updateOPLVoices(state); updateFourOpVoices(state); updateSimpleChipVoices(state);
   updateSIDVoices(state); updateDX7Voices(state); applyVoiceEvents(state, dueMicros);
@@ -3217,6 +3225,7 @@ int chipnomadRender(ChipNomadState* state, float* buffer, int samples, const flo
     audioRecorderBeginTrackChunk();
     renderChipTracks(state, frames);
     renderMonoVoiceTracks(state, state->braidsVoices, frames);
+    renderMonoVoiceTracks(state, state->emxVoices, frames);
     // Removed chord slots may still have a short de-click tail after KILL.
     renderStereoVoiceTracks(state, state->soundbankVoices, frames, true);
     // Sample voices keep the same short de-click tail after KILL/retrigger.
@@ -3403,6 +3412,9 @@ static void applyVoiceEvents(ChipNomadState* state, uint64_t dueMicros) {
         break;
       case InstrumentType::Braids:
         applyEvent(state->braidsVoices[trackIdx]);
+        break;
+      case InstrumentType::EMX:
+        applyEvent(state->emxVoices[trackIdx]);
         break;
       case InstrumentType::Plaits:
         applyEvent(state->plaitsVoices[trackIdx]);
@@ -4415,6 +4427,113 @@ static void updateBraidsVoices(ChipNomadState* state) {
       }
     }
 
+  }
+}
+
+static void updateEMXVoices(ChipNomadState* state) {
+  if (!state->emxVoices[0][0]) return;
+  Project* project = &state->audioProject;
+  PlaybackState* playback = &state->playbackState;
+
+  for (int trackIdx = 0; trackIdx < voiceOwnerLimit(state); ++trackIdx) {
+    if (!voiceOwnerValid(state, trackIdx)) continue;
+    PlaybackTrackState* track = voiceOwnerState(state, trackIdx);
+    EMXVoice** voices = state->emxVoices[trackIdx];
+    if (!voices[0]) continue;
+
+    if (track->note.instrument == EMPTY_VALUE_8 ||
+        project->instruments[track->note.instrument].type != InstrumentType::EMX) {
+      for (int slot = 0; slot < CHORD_MAX_VOICES; ++slot)
+        if (voices[slot]) voices[slot]->kill();
+      continue;
+    }
+
+    InstrumentEMX* instrument = &project->instruments[track->note.instrument].chip.emx;
+    int model = instrument->model;
+    int wave = instrument->wave;
+    int waveFXValue = -1;
+    int edit1 = instrument->edit1;
+    int edit2 = instrument->edit2;
+    int cutoff = instrument->filterCutoffHz;
+    int resonance = instrument->filterResonance;
+    int pitchModulation = 0;
+    int attack = instrument->attack, decay = instrument->decay;
+    int sustain = instrument->sustain, release = instrument->release;
+    int shape = instrument->envelopeShape;
+    int triggerDecay = decay, triggerColor = sustain;
+    float gain = phraseGain(playback, track, &project->instruments[track->note.instrument]);
+
+    if (track->note.fx[fxEMD].isOn)
+      model = track->note.fx[fxEMD].fxValue;
+    if (track->note.fx[fxEMW].isOn)
+      waveFXValue = track->note.fx[fxEMW].fxValue;
+    edit1 = slewEngineFX(track, fxEM1,
+      track->note.fx[fxEM1].isOn ? track->note.fx[fxEM1].fxValue : edit1 / 129) * 129;
+    edit2 = slewEngineFX(track, fxEM2,
+      track->note.fx[fxEM2].isOn ? track->note.fx[fxEM2].fxValue : edit2 / 129) * 129;
+    cutoff = instrumentFXCutoff(slewEngineFX(track, fxEMC,
+      track->note.fx[fxEMC].isOn ? track->note.fx[fxEMC].fxValue : filterControlFromCutoff(cutoff)));
+    resonance = slewEngineFX(track, fxEMR,
+      track->note.fx[fxEMR].isOn ? track->note.fx[fxEMR].fxValue : resonance);
+
+    for (int i = 0; i < 4; ++i) {
+      PlaybackModState* mod = &track->note.modulation[i];
+      if (!mod->modulation) continue;
+      const int value = playbackModScaleToRange(mod->outValue, 255);
+      switch (mod->modulation->destination) {
+        case 1:
+          gain = modulationIsAdditive(mod->modulation->type)
+            ? gain + value / 255.0f
+            : value * track->note.volume / (255.0f * PHRASE_VOLUME_MAX);
+          break;
+        case 2: pitchModulation += playbackModScaleToRange(mod->outValue, 1200); break;
+        case 3: edit1 += playbackModScaleToRange(mod->outValue, 32767); break;
+        case 4: edit2 += playbackModScaleToRange(mod->outValue, 32767); break;
+        case 5: cutoff = playbackModulateCutoff(cutoff, mod); break;
+        case 6: resonance += value; break;
+        case 7: wave = playbackModScaleToRange(mod->outValue, 19); break;
+      }
+    }
+
+    model = clampInt(model, 0, static_cast<int>(EMXModel::totalCount) - 1);
+    const int waveCount = emxWaveCount(static_cast<uint8_t>(model));
+    if (waveFXValue >= 0)
+      wave = waveCount > 1 ? (waveFXValue * (waveCount - 1) + 127) / 255 : 0;
+    wave = waveCount ? clampInt(wave, 0, waveCount - 1) : 0;
+    edit1 = clampInt(edit1, 0, 32767);
+    edit2 = clampInt(edit2, 0, 32767);
+    cutoff = clampInt(cutoff, FILTER_CUTOFF_MIN_HZ, FILTER_CUTOFF_MAX_HZ);
+    resonance = clampInt(resonance, 0, 255);
+    recordLiveControls(track, {controlFromRange(edit1, 32767), controlFromRange(edit2, 32767)},
+                       filterControlFromCutoff((float)cutoff), resonance);
+    if (track->note.fx[fxEAT].isOn) attack = track->note.fx[fxEAT].fxValue;
+    if (track->note.fx[fxEDC].isOn) decay = track->note.fx[fxEDC].fxValue;
+    if (track->note.fx[fxESU].isOn) sustain = track->note.fx[fxESU].fxValue;
+    if (track->note.fx[fxERL].isOn) release = track->note.fx[fxERL].fxValue;
+    if (track->note.fx[fxESH].isOn) shape = track->note.fx[fxESH].fxValue;
+    applyVoicePostModulations(track, InstrumentType::EMX, &attack, &decay,
+                              &sustain, &release, &shape, &triggerDecay,
+                              &triggerColor);
+
+    for (int slot = 0; slot < track->chordVoiceCount; ++slot) {
+      EMXVoice* voice = voices[slot];
+      if (!voice) continue;
+      voice->setModel((uint8_t)model);
+      if (waveCount) voice->setWave((uint8_t)wave);
+      voice->setParameters((uint16_t)edit1, (uint16_t)edit2);
+      voice->setGain(gain / track->chordVoiceCount);
+      voice->setFilter(instrument->filterEnabled != 0, instrument->filterCharacter,
+                       instrument->filterMode, instrument->filterSlope24dB != 0,
+                       (float)cutoff, resonance / 255.0f, instrument->filterColor);
+      voice->setEnvelope(envelopeTime(attack), envelopeTime(decay),
+                         sustain / 255.0f, envelopeTime(release), (uint8_t)shape);
+      const uint8_t note = track->chordPitchFinal[slot];
+      if (note != EMPTY_VALUE_8) {
+        const int cents = (project->linearPitch ? project->pitchTable.values[note] :
+          (note + 12) * 100) + track->note.fineOffset + pitchModulation;
+        voice->setPitch(cents / 100.0f);
+      }
+    }
   }
 }
 

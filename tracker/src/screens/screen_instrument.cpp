@@ -75,6 +75,7 @@ static SelectionItem instrumentTypeSynth[] = {
   {NULL, (int)InstrumentType::PlaitsAlt, NULL, 0},
   {NULL, (int)InstrumentType::MME, NULL, 0},
   {"Fatty", (int)InstrumentType::Bass808, NULL, 0},
+  {NULL, (int)InstrumentType::EMX, NULL, 0},
 };
 static SelectionItem instrumentTypeDrums[] = {
   {NULL, (int)InstrumentType::DrumSynth, NULL, 0},
@@ -515,6 +516,8 @@ static const char* layerChildLabel(const Instrument& child) {
   if (child.name[0]) return child.name;
   if (child.type == InstrumentType::Braids)
     return modelCatalogName(child.type, child.chip.braids.model);
+  if (child.type == InstrumentType::EMX)
+    return modelCatalogName(child.type, child.chip.emx.model);
   if (child.type == InstrumentType::Plaits || child.type == InstrumentType::PlaitsAlt)
     return modelCatalogName(child.type, child.chip.plaits.engine);
   if (child.type == InstrumentType::DigiSophie)
@@ -659,6 +662,7 @@ static ScreenData* instrumentScreen(void) {
     &screenInstrumentMidi, &screenInstrumentOPLL, &screenInstrumentOPL, &screenInstrumentSimpleChip, &screenInstrumentOPL, &screenInstrumentSoundFont, &screenInstrumentMonk, &screenInstrumentAudioIn, &screenInstrumentLayer,
     &screenInstrumentBass808,
     &screenInstrumentClap,
+    &screenInstrumentEMX,
   };
   InstrumentScreenKind kind = getInstrumentDefinition(chipnomadState->project.instruments[cInstrument].type)->screen;
   ScreenData* data = screens[(int)kind];
@@ -755,6 +759,7 @@ static bool liveCell(int control, int* col, int* row) {
     case InstrumentType::SCWF: pageCell = instrumentSCWFLiveCell; break;
     case InstrumentType::BYOWTBL: pageCell = instrumentBYOWTBLLiveCell; break;
     case InstrumentType::Braids: pageCell = instrumentBraidsLiveCell; break;
+    case InstrumentType::EMX: pageCell = instrumentEMXLiveCell; break;
     case InstrumentType::Plaits:
     case InstrumentType::PlaitsAlt: pageCell = instrumentPlaitsLiveCell; break;
     case InstrumentType::MME: pageCell = instrumentMMELiveCell; break;
