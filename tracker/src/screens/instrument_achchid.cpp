@@ -93,10 +93,15 @@ static void drawStatic() {
 static uint8_t cutoffControl(const InstrumentAChChid* a) { return controlFromLogRange(a->cutoff, 200, FILTER_CUTOFF_MAX_HZ); }
 static uint8_t decayControl(const InstrumentAChChid* a) { return controlFromLogRange(a->decay, 200, 2000); }
 static void drawCursor(int col,int row) {
+  screenMessage(0, "");
   if (row < 3) return instrumentCommonDrawCursor(col, row);
   InstrumentAChChid* a = instrument();
   const int x = kColumnValueX[col ? 1 : 0];
   if (!col) {
+    if (isBluetribe() && (row == 6 || row == 7))
+      instrumentEMXParameterHint(a->bluetribeModel, a->bluetribeEdit1, a->bluetribeEdit2, row - 5);
+    else if (!isBraids() && !isSID() && !isBluetribe() && row == 4)
+      screenMessage(0, "Fine %+d cents", a->fineTune);
     if (row == 3) gfxCursor(x, 7, strlen(waveName(a->wave)));
     else if (row == 4) gfxCursor(x, 8, isBluetribe() ? 3 + (int)strlen(emxDisplayName(a->bluetribeModel))
                                        : isBraids() ? 3 + min((int)strlen(modelCatalogName(InstrumentType::Braids, a->model)), 6)

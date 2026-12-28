@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace {
 constexpr size_t kRenderSamples = 2048;
@@ -29,6 +30,220 @@ double signalDifference(const float* first, const float* second) {
     difference += std::fabs(first[i] - second[i]);
   return difference;
 }
+
+double spectralMagnitude(const std::vector<float>& samples, float frequency, float rate) {
+  double real = 0.0, imaginary = 0.0;
+  for (size_t i = 0; i < samples.size(); ++i) {
+    const double phase = 6.283185307179586 * frequency * i / rate;
+    real += samples[i] * std::cos(phase);
+    imaginary += samples[i] * std::sin(phase);
+  }
+  return std::sqrt(real * real + imaginary * imaginary);
+}
+}
+
+TEST_CASE("Bluetribe triangle morph is continuous throughout each cycle") {
+  for (float rate : {32000.0f, 48000.0f, 96000.0f}) {
+    for (uint16_t edit : {uint16_t(0), uint16_t(8192), uint16_t(16384),
+                          uint16_t(24575), uint16_t(32767)}) {
+      EMXVoice voice;
+      voice.init(rate);
+      REQUIRE(voice.setWave(2));
+      voice.setParameters(edit, 16384);
+      float previous = voice.nextOscillatorSample(110.0f);
+      float maximumJump = 0.0f;
+      for (int i = 0; i < static_cast<int>(rate / 10); ++i) {
+        const float current = voice.nextOscillatorSample(110.0f);
+        maximumJump = std::max(maximumJump, std::fabs(current - previous));
+        previous = current;
+      }
+      CAPTURE(rate);
+      CAPTURE(edit);
+      CHECK(maximumJump < 0.1f);
+    }
+  }
+}
+
+TEST_CASE("Bluetribe harmonic controls select the documented quarter-step multiples") {
+  EMXVoice voice;
+  voice.init(48000.0f);
+  REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::additiveOsc)));
+  REQUIRE(voice.setWave(3));
+  voice.setParameters(0, 16384);
+  std::vector<float> output(48000);
+  for (float& sample : output) sample = voice.nextOscillatorSample(80.0f);
+  CHECK(spectralMagnitude(output, 1300.0f, 48000.0f) > 500.0);
+  CHECK(spectralMagnitude(output, 226.0f, 48000.0f) < 10.0);
+}
+
+TEST_CASE("Bluetribe oscillator pitch reaches an octave at the manual's 47 setting") {
+  EMXVoice voice;
+  voice.init(48000.0f);
+  REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::dualOsc)));
+  REQUIRE(voice.setWave(3));
+  const uint16_t octave = static_cast<uint16_t>(32767.0f * (1.0f + 47.0f / 63.0f) / 2.0f + 0.5f);
+  voice.setParameters(32767, octave);
+  int crossings = 0;
+  float previous = voice.nextOscillatorSample(110.0f);
+  for (int i = 0; i < 48000; ++i) {
+    const float current = voice.nextOscillatorSample(110.0f);
+    if (previous <= 0.0f && current > 0.0f) ++crossings;
+    previous = current;
+  }
+  CHECK(crossings == doctest::Approx(220).epsilon(0.01));
+}
+
+TEST_CASE("Bluetribe noise resonance follows the played note") {
+  auto render = [](float frequency) {
+    EMXVoice voice;
+    voice.init(48000.0f);
+    voice.setModel(static_cast<uint8_t>(EMXModel::noiseOsc));
+    voice.setParameters(0, 0);
+    std::vector<float> samples(48000);
+    for (float& sample : samples) sample = voice.nextOscillatorSample(frequency);
+    return samples;
+  };
+  const auto low = render(220.0f);
+  const auto high = render(880.0f);
+  CHECK(spectralMagnitude(low, 220.0f, 48000.0f) >
+        2.0 * spectralMagnitude(high, 220.0f, 48000.0f));
+  CHECK(spectralMagnitude(high, 880.0f, 48000.0f) >
+        2.0 * spectralMagnitude(low, 880.0f, 48000.0f));
+}
+
+TEST_CASE("Bluetribe noise rate has usable resolution across the control") {
+  auto movement = [](uint16_t rate) {
+    EMXVoice voice;
+    voice.init(48000.0f);
+    voice.setModel(static_cast<uint8_t>(EMXModel::noiseOsc));
+    voice.setParameters(rate, 32767);
+    float previous = 0.0f;
+    double sum = 0.0;
+    for (int i = 0; i < 48000; ++i) {
+      const float current = voice.nextOscillatorSample(220.0f);
+      sum += std::fabs(current - previous);
+      previous = current;
+    }
+    return sum;
+  };
+  const double fast = movement(0);
+  const double middle = movement(16384);
+  const double slow = movement(32767);
+  CHECK(middle > fast * 0.05);
+  CHECK(middle < fast * 0.2);
+  CHECK(slow < middle * 0.5);
+}
+
+TEST_CASE("Bluetribe formants keep their frequency across notes and follow offset") {
+  auto render = [](float frequency, uint16_t offset) {
+    EMXVoice voice;
+    voice.init(48000.0f);
+    voice.setModel(static_cast<uint8_t>(EMXModel::formantOsc));
+    voice.setParameters(0, offset);
+    std::vector<float> samples(48000);
+    for (float& sample : samples) sample = voice.nextOscillatorSample(frequency);
+    return samples;
+  };
+  for (float note : {100.0f, 200.0f}) {
+    const auto centered = render(note, 16384);
+    CAPTURE(note);
+    CHECK(spectralMagnitude(centered, 800.0f, 48000.0f) >
+          3.0 * spectralMagnitude(centered, 1600.0f, 48000.0f));
+  }
+  const auto shifted = render(100.0f, 32767);
+  CHECK(spectralMagnitude(shifted, 2300.0f, 48000.0f) >
+        3.0 * spectralMagnitude(shifted, 800.0f, 48000.0f));
+}
+
+TEST_CASE("Bluetribe unison distributes voices on both sides of the note") {
+  EMXVoice voice;
+  voice.init(48000.0f);
+  REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::unisonOsc)));
+  REQUIRE(voice.setWave(12));
+  voice.setParameters(32767, 16384);
+  std::vector<float> output(192000);
+  for (float& sample : output) sample = voice.nextOscillatorSample(100.0f);
+  const double center = spectralMagnitude(output, 100.0f, 48000.0f);
+  CHECK(spectralMagnitude(output, 97.142f, 48000.0f) > center * 0.6);
+  CHECK(spectralMagnitude(output, 102.942f, 48000.0f) > center * 0.6);
+}
+
+TEST_CASE("Bluetribe flat fifth chords distinguish major and minor sevenths") {
+  auto render = [](uint16_t chord) {
+    EMXVoice voice;
+    voice.init(48000.0f);
+    voice.setModel(static_cast<uint8_t>(EMXModel::chordOsc));
+    voice.setWave(3);
+    voice.setParameters(chord, 16384);
+    std::vector<float> output(48000);
+    for (float& sample : output) sample = voice.nextOscillatorSample(128.0f);
+    return output;
+  };
+  const auto major = render(4 * 2048 + 1024);
+  const auto minor = render(11 * 2048 + 1024);
+  const float majorSeventh = 128.0f * std::exp2(11.0f / 12.0f);
+  const float minorSeventh = 128.0f * std::exp2(10.0f / 12.0f);
+  CHECK(spectralMagnitude(major, majorSeventh, 48000.0f) >
+        5.0 * spectralMagnitude(major, minorSeventh, 48000.0f));
+  CHECK(spectralMagnitude(minor, minorSeventh, 48000.0f) >
+        5.0 * spectralMagnitude(minor, majorSeventh, 48000.0f));
+}
+
+TEST_CASE("Bluetribe comb pitch automation transitions without a delay jump") {
+  EMXVoice voice;
+  voice.init(48000.0f);
+  REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::combOsc)));
+  REQUIRE(voice.setWave(3));
+  voice.setParameters(32767, 0);
+  float previous = 0.0f;
+  for (int i = 0; i < 8192; ++i) previous = voice.nextOscillatorSample(80.0f);
+  voice.setParameters(32767, 32767);
+  float maximumJump = 0.0f;
+  for (int i = 0; i < 2048; ++i) {
+    const float current = voice.nextOscillatorSample(80.0f);
+    maximumJump = std::max(maximumJump, std::fabs(current - previous));
+    previous = current;
+  }
+  CHECK(maximumJump < 0.1f);
+}
+
+TEST_CASE("Bluetribe cross modulation permits negative instantaneous frequency") {
+  EMXVoice voice;
+  voice.init(48000.0f);
+  REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::crossMod)));
+  REQUIRE(voice.setWave(1));
+  voice.setParameters(32767, 16384);
+  float previous = 0.0f;
+  for (int i = 0; i < 104; ++i) previous = voice.nextOscillatorSample(240.0f);
+  int descending = 0;
+  for (int i = 0; i < 80; ++i) {
+    const float current = voice.nextOscillatorSample(240.0f);
+    if (current - previous < -0.02f) ++descending;
+    previous = current;
+  }
+  CHECK(descending > 50);
+}
+
+TEST_CASE("Bluetribe corrected models stay finite at extreme pitches and sample rates") {
+  for (float rate : {32000.0f, 44100.0f, 48000.0f, 96000.0f}) {
+    for (EMXModel model : {EMXModel::oscSync, EMXModel::crossMod, EMXModel::vpmOsc,
+                           EMXModel::combOsc, EMXModel::formantOsc, EMXModel::noiseOsc}) {
+      for (float frequency : {20.0f, 10000.0f}) {
+        EMXVoice voice;
+        voice.init(rate);
+        voice.setModel(static_cast<uint8_t>(model));
+        voice.setParameters(32767, 32767);
+        CAPTURE(rate);
+        CAPTURE(static_cast<int>(model));
+        CAPTURE(frequency);
+        for (int i = 0; i < 2048; ++i) {
+          const float sample = voice.nextOscillatorSample(frequency);
+          REQUIRE(std::isfinite(sample));
+          REQUIRE(std::fabs(sample) < 10.0f);
+        }
+      }
+    }
+  }
 }
 
 TEST_CASE("EMX voice renders every included oscillator model") {

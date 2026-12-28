@@ -26,6 +26,12 @@ enum class EMXModel : uint8_t {
 };
 
 uint8_t emxWaveCount(uint8_t model);
+float emxPitchSemitones(uint16_t value);
+float emxUnisonDetuneCents(uint16_t value);
+float emxWidePitchSemitones(uint16_t value);
+float emxFormantOffsetSemitones(uint16_t value);
+int emxChordIndex(uint16_t value);
+int emxChordVoicing(uint16_t value);
 
 class EMXVoice {
  public:
@@ -60,8 +66,10 @@ class EMXVoice {
   float sampleRate_;
   float pitch_;
   float phase_[6];
-  float noiseLow_, noiseHigh_;
-  float noiseClock_, noiseSample_;
+  float noiseLow_, noiseBand_, noiseCoefficient_, noiseFrequency_;
+  float noiseClock_, noiseSample_, noiseRate_;
+  float formantFrequency_[2];
+  float syncCorrection_, vpmPrevious_, combDelay_;
   float combBuffer_[2048];
   size_t combPosition_;
   uint32_t noiseState_;

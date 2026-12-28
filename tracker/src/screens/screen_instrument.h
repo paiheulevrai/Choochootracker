@@ -24,6 +24,7 @@ bool instrumentSCWFLiveCell(int control, int* col, int* row);
 bool instrumentBYOWTBLLiveCell(int control, int* col, int* row);
 bool instrumentBraidsLiveCell(int control, int* col, int* row);
 bool instrumentEMXLiveCell(int control, int* col, int* row);
+void instrumentEMXParameterHint(uint8_t model, uint16_t edit1, uint16_t edit2, int parameter);
 bool instrumentPlaitsLiveCell(int control, int* col, int* row);
 bool instrumentMMELiveCell(int control, int* col, int* row);
 bool instrumentDrumSynthLiveCell(int control, int* col, int* row);

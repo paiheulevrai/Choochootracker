@@ -6,10 +6,47 @@
 #include "model_catalog.h"
 #include "waveform_display.h"
 #include "synth/emx_voice.h"
+#include <math.h>
 #include <string.h>
 
 static int modelButtonDown;
 static Bitmap* previewBitmap;
+
+void instrumentEMXParameterHint(uint8_t model, uint16_t edit1, uint16_t edit2, int parameter) {
+  const EMXModel type = static_cast<EMXModel>(model);
+  if (type == EMXModel::chordOsc && (parameter == 1 || parameter == 2)) {
+    static const char* const chords[] = {
+      "Major", "6th", "7th", "Maj7", "Maj7b5", "minor", "m6", "m7",
+      "mMaj7", "dim", "dim7", "m7b5", "aug", "aug7", "sus4", "sus7"
+    };
+    screenMessage(0, "Chord: %s | Voicing: %+d",
+                  chords[emxChordIndex(edit1)], emxChordVoicing(edit2));
+    return;
+  }
+  if (type == EMXModel::unisonOsc && parameter == 1) {
+    screenMessage(0, "Base detune: max +/-%.1f cents", emxUnisonDetuneCents(edit1));
+    return;
+  }
+
+  float pitch;
+  if (type == EMXModel::tripleVco && parameter == 1) {
+    pitch = emxPitchSemitones(edit1);
+  } else if (parameter == 2) {
+    switch (type) {
+      case EMXModel::waveForm: case EMXModel::dualOsc: case EMXModel::unisonOsc:
+      case EMXModel::ringMod: case EMXModel::crossMod: case EMXModel::waveShaping:
+      case EMXModel::tripleVco:
+        pitch = emxPitchSemitones(edit2); break;
+      case EMXModel::oscSync: case EMXModel::combOsc:
+        pitch = emxWidePitchSemitones(edit2); break;
+      case EMXModel::formantOsc:
+        pitch = emxFormantOffsetSemitones(edit2); break;
+      default: return;
+    }
+  } else return;
+  if (fabsf(pitch) < 0.00005f) pitch = 0.0f;
+  screenMessage(0, "Base: %+.2f st (%+.0f cents)", pitch, pitch * 100.0f);
+}
 
 static void drawPreview(const InstrumentEMX* emx) {
   if (!previewBitmap) previewBitmap = gfxBitmapCreate(32, 3);
@@ -72,9 +109,12 @@ static void drawStatic(void) {
 }
 
 static void drawCursor(int col, int row) {
+  screenMessage(0, "");
   if (row < 3) return instrumentCommonDrawCursor(col, row);
   InstrumentEMX* emx = &chipnomadState->project.instruments[cInstrument].chip.emx;
   if (instrumentCommonDrawVoicePostCursor(col, row)) return;
+  if (!col && (row == 5 || row == 6))
+    instrumentEMXParameterHint(emx->model, emx->edit1, emx->edit2, row - 4);
   if (row == 3)
     gfxCursor(kColumnValueX[0], 6, 3 + strlen(emxDisplayName(emx->model)));
   else if (row == 4) {

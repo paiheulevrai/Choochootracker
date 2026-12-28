@@ -67,6 +67,76 @@ TEST_CASE_FIXTURE(NativePreviewFixture, "aChChid displays and edits its Bluetrib
   CHECK(acid.bluetribeEdit2 > oldEdit);
 }
 
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe chord helper follows chord and voicing in both editors") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::EMX).init(&instrument);
+  auto& emx = instrument.chip.emx;
+  emx.model = static_cast<uint8_t>(EMXModel::chordOsc);
+  static const char* const names[] = {
+    "Major", "6th", "7th", "Maj7", "Maj7b5", "minor", "m6", "m7",
+    "mMaj7", "dim", "dim7", "m7b5", "aug", "aug7", "sus4", "sus7"
+  };
+  for (int i = 0; i < 16; ++i) {
+    emx.edit1 = static_cast<uint16_t>((i * 32767 + 16384) / 16);
+    emx.edit2 = 16384;
+    screenInstrumentEMX.drawCursor(0, 5);
+    CHECK(std::string(screenGetActiveMessage()) == std::string("Chord: ") + names[i] + " | Voicing: +0");
+  }
+  emx.edit2 = 0;
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Chord: sus7 | Voicing: -3");
+  screenInstrumentEMX.drawCursor(0, 4);
+  CHECK(std::string(screenGetActiveMessage()).empty());
+
+  getInstrumentFunctions(InstrumentType::AChChid).init(&instrument);
+  auto& acid = instrument.chip.achchid;
+  acid.wave = AChChidWave::bluetribe;
+  acid.bluetribeModel = static_cast<uint8_t>(EMXModel::chordOsc);
+  acid.bluetribeEdit1 = 0;
+  acid.bluetribeEdit2 = 32767;
+  screenInstrumentAChChid.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Chord: Major | Voicing: +3");
+  screenInstrumentAChChid.drawCursor(0, 7);
+  CHECK(std::string(screenGetActiveMessage()) == "Chord: Major | Voicing: +3");
+  screenInstrumentAChChid.drawCursor(1, 3);
+  CHECK(std::string(screenGetActiveMessage()).find("Cutoff ") == 0);
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe pitch helpers show the actual base offsets") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::EMX).init(&instrument);
+  auto& emx = instrument.chip.emx;
+  emx.model = static_cast<uint8_t>(EMXModel::unisonOsc);
+  emx.edit1 = 32767;
+  emx.edit2 = 0;
+  screenInstrumentEMX.drawCursor(0, 5);
+  CHECK(std::string(screenGetActiveMessage()) == "Base detune: max +/-50.2 cents");
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: -24.00 st (-2400 cents)");
+  emx.model = static_cast<uint8_t>(EMXModel::oscSync);
+  emx.edit2 = 32767;
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: +48.00 st (+4800 cents)");
+  emx.model = static_cast<uint8_t>(EMXModel::formantOsc);
+  emx.edit2 = 0;
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: -18.00 st (-1800 cents)");
+  emx.model = static_cast<uint8_t>(EMXModel::vpmOsc);
+  screenInstrumentEMX.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()).empty());
+
+  getInstrumentFunctions(InstrumentType::AChChid).init(&instrument);
+  auto& acid = instrument.chip.achchid;
+  acid.wave = AChChidWave::bluetribe;
+  acid.bluetribeModel = static_cast<uint8_t>(EMXModel::tripleVco);
+  acid.bluetribeEdit1 = 32767;
+  acid.bluetribeEdit2 = 0;
+  screenInstrumentAChChid.drawCursor(0, 6);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: +24.00 st (+2400 cents)");
+  screenInstrumentAChChid.drawCursor(0, 7);
+  CHECK(std::string(screenGetActiveMessage()) == "Base: -24.00 st (-2400 cents)");
+}
+
 TEST_CASE_FIXTURE(NativePreviewFixture, "SID redraw renders without an FM amp and FM keeps its optional overlay") {
   auto& instrument = chipnomadState->project.instruments[0];
   for (bool persistent : {false, true}) {

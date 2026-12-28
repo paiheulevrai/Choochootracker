@@ -1219,22 +1219,31 @@ are approximations, not a component-accurate transcription.
 | `RING MOD` | 20 oscillator 1/2 waveform pairs | Dry/ring balance | Modulator pitch, ±2 octaves |
 | `OSC SYNC` | Slave saw, pulse, triangle, or sine | Slave waveform shape | Slave pitch, 0-4 octaves |
 | `CROSS MOD` | 20 oscillator 1/2 waveform pairs | Modulation depth | Modulator pitch, ±2 octaves |
-| `VPM OSC` | Saw, square, triangle, sine carrier | VPM depth | Modulator harmonic, 0.25-32 |
+| `VPM OSC` | Saw, square, triangle, sine carrier | VPM depth | Modulator harmonic, 0.25-32 in steps of 0.25 |
 | `WAVE SHAPING` | Type 1 or Type 2 | Waveshaping depth | Oscillator 2 pitch, ±2 octaves |
-| `ADDITIVE OSC` | Saw, square, triangle, sine | Oscillator 2 harmonic, 0.25-32 | Oscillator 3 harmonic, 0.25-32 |
+| `ADDITIVE OSC` | Saw, square, triangle, sine | Oscillator 2 harmonic, 0.25-32 in steps of 0.25 | Oscillator 3 harmonic, 0.25-32 in steps of 0.25 |
 | `COMB OSC` | Saw, square, triangle, sine, noise | Feedback | Comb pitch, 0-4 octaves |
-| `FORMANT OSC` | None | Formant width | Formant offset, ±2 octaves |
-| `NOISE OSC` | None | Noise rate | LPF/HPF color |
+| `FORMANT OSC` | None | Vowel/formant width | Formant offset, approximately ±1.5 octaves |
+| `NOISE OSC` | None | Noise rate | Note-tracking resonant LPF/HPF balance |
 | `TRIPLE VCO` | Saw or square for each of three oscillators (eight combinations) | Oscillator 2 pitch, ±2 octaves | Oscillator 3 pitch, ±2 octaves |
 
 WAVE is a separate selector when the model offers choices. The tracker stores
 EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
-the selected model. `TRIPLE VCO` WAVE labels use `S` for saw and `Q` for square,
+the selected model. Selecting a chord control shows its chord name and voicing
+in the bottom helper line. Pitch and detune controls show their stored base
+values in semitones and/or cents there; modulation can change the played value.
+Unison detune shows the maximum offset among the spread voices.
+The same hints are available when Bluetribe is selected in aChChid.
+`TRIPLE VCO` WAVE labels use `S` for saw and `Q` for square,
 in OSC1-to-OSC3 order. Oscillator 1 follows the note pitch; oscillators 2 and 3
 have independent pitch offsets, centered at neutral.
 This model is an approximation, not a hardware emulation.
 Bluetribe applies a short de-click transition at note triggers and forced cuts;
 the filter state is preserved when a sounding note is retriggered.
+Oscillator pitch controls have fine resolution near the centre, reach an octave
+at approximately ±47 of the original EMX's ±63 range, and span two octaves.
+The harmonic, pitch, formant, noise and oscillator-shaping corrections also
+apply to existing Bluetribe and aChChid projects, so their sound can change.
 
 PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
 standard multimode filter and ADSR envelope; the engine does not include the

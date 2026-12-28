@@ -40,8 +40,42 @@ float signedMacroValue(uint16_t value) {
   return (normalized * 2.0f - 1.0f) * 63.0f;
 }
 
+}
+
+float emxPitchSemitones(uint16_t value) {
+  const float control = signedMacroValue(value);
+  const float magnitude = fabsf(control);
+  const float semitones = magnitude <= 47.0f
+    ? 12.0f * magnitude * magnitude / (47.0f * 47.0f)
+    : 12.0f + (magnitude - 47.0f) * 0.75f;
+  return copysignf(semitones, control);
+}
+
+float emxUnisonDetuneCents(uint16_t value) {
+  const float a = macroValue(value);
+  return (0.002f + a * a * 0.5f) * 100.0f;
+}
+
+float emxWidePitchSemitones(uint16_t value) {
+  return macroValue(value) * 48.0f;
+}
+
+float emxFormantOffsetSemitones(uint16_t value) {
+  return signedMacroValue(value) * (18.0f / 63.0f);
+}
+
+int emxChordIndex(uint16_t value) {
+  return std::min(15, static_cast<int>(macroValue(value) * 16.0f));
+}
+
+int emxChordVoicing(uint16_t value) {
+  return static_cast<int>(lrintf(signedMacroValue(value) / 21.0f));
+}
+
+namespace {
 float harmonicRatio(uint16_t value) {
-  return 0.25f * exp2f(7.0f * macroValue(value));
+  const int step = static_cast<int>(macroValue(value) * 127.0f + 0.5f);
+  return (step + 1) * 0.25f;
 }
 }
 
@@ -70,14 +104,17 @@ void EMXVoice::init(float sampleRate) {
   sampleRate_ = sampleRate > 0.0f ? sampleRate : 48000.0f;
   pitch_ = 60.0f;
   memset(phase_, 0, sizeof(phase_));
-  noiseLow_ = noiseHigh_ = 0.0f;
+  noiseLow_ = noiseBand_ = noiseCoefficient_ = 0.0f;
+  noiseFrequency_ = -1.0f;
   noiseClock_ = noiseSample_ = 0.0f;
+  syncCorrection_ = vpmPrevious_ = 0.0f;
+  combDelay_ = 0.0f;
   memset(combBuffer_, 0, sizeof(combBuffer_));
   combPosition_ = 0;
   noiseState_ = 0x454d5831u;
   model_ = static_cast<uint8_t>(EMXModel::waveForm);
   wave_ = 0;
-  edit1_ = edit2_ = 16384;
+  setParameters(16384, 16384);
   active_ = false;
   post_.init(sampleRate_);
   declick_.init(sampleRate_);
@@ -85,6 +122,7 @@ void EMXVoice::init(float sampleRate) {
 
 bool EMXVoice::setModel(uint8_t model) {
   if (model >= static_cast<uint8_t>(EMXModel::totalCount)) return false;
+  if (model_ != model) syncCorrection_ = vpmPrevious_ = 0.0f;
   model_ = model;
   if (wave_ >= emxWaveCount(model_)) wave_ = 0;
   return true;
@@ -103,6 +141,18 @@ void EMXVoice::setPitch(float midiNote) {
 void EMXVoice::setParameters(uint16_t edit1, uint16_t edit2) {
   edit1_ = edit1 > 32767 ? 32767 : edit1;
   edit2_ = edit2 > 32767 ? 32767 : edit2;
+  noiseRate_ = exp2f(-7.0f * macroValue(edit1_));
+  static const float vowels[][2] = {
+    {800.0f, 1100.0f}, {700.0f, 1100.0f}, {400.0f, 1700.0f},
+    {200.0f, 3100.0f}, {160.0f, 3400.0f}
+  };
+  const float position = macroValue(edit1_) * 4.0f;
+  const int index = std::min(3, static_cast<int>(position));
+  const float blend = position - index;
+  const float shift = pitchRatio(emxFormantOffsetSemitones(edit2_));
+  for (int i = 0; i < 2; ++i)
+    formantFrequency_[i] = (vowels[index][i] +
+      blend * (vowels[index + 1][i] - vowels[index][i])) * shift;
 }
 
 void EMXVoice::setGain(float gain) {
@@ -174,17 +224,18 @@ float EMXVoice::waveFormOscillator(float phase, float wave, float edit,
   if (wave < 0.5f) {
     const float saw = oscillator(phase, 0, 0.5f, increment);
     const float square = oscillator(phase, 1, 0.5f, increment);
-    return saw + (square - saw) * edit;
+    return saw + (square - saw) * edit * edit;
   }
   if (wave < 1.5f) {
     const float width = 0.5f * (1.0f - edit);
     if (width <= 0.0001f) return 0.0f;
-    return oscillator(phase, 1, width, increment) * width * 2.0f;
+    return oscillator(phase, 1, width, increment) - (2.0f * width - 1.0f);
   }
   if (wave < 2.5f) {
-    const float pitch = 1.0f + 2.0f * edit;
-    return oscillator(wrapPhase(phase * pitch), 2, 0.5f,
-                      fminf(0.45f, increment * pitch));
+    const float fundamental = oscillator(phase, 2, 0.5f, increment);
+    const float third = oscillator(wrapPhase(phase * 3.0f), 2, 0.5f,
+                                   fminf(0.45f, increment * 3.0f));
+    return fundamental + edit * (third - fundamental);
   }
   const float sine = oscillator(phase, 3, 0.5f, increment);
   const float secondHarmonic = sinf(kTwoPi * phase * 2.0f);
@@ -193,7 +244,6 @@ float EMXVoice::waveFormOscillator(float phase, float wave, float edit,
 
 float EMXVoice::nextSample(float frequency) {
   const float a = macroValue(edit1_);
-  const float b = macroValue(edit2_);
   const float baseInc = fminf(0.45f, fmaxf(0.0f, frequency / sampleRate_));
   float firstInc = baseInc;
   float sample = 0.0f;
@@ -201,7 +251,7 @@ float EMXVoice::nextSample(float frequency) {
 
   switch (static_cast<EMXModel>(model_)) {
     case EMXModel::waveForm: {
-      const float pitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float pitch = emxPitchSemitones(edit2_);
       const float secondInc = fminf(0.45f, baseInc * pitchRatio(pitch));
       sample = 0.5f * (waveFormOscillator(phase_[0], wave_, a, baseInc) +
                        waveFormOscillator(phase_[1], wave_, a, secondInc));
@@ -211,7 +261,7 @@ float EMXVoice::nextSample(float frequency) {
     case EMXModel::dualOsc: {
       const uint8_t firstWave = wave_ / 5;
       const uint8_t secondWave = wave_ % 5;
-      const float pitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float pitch = emxPitchSemitones(edit2_);
       const float secondInc = fminf(0.45f, baseInc * pitchRatio(pitch));
       const float first = oscillator(phase_[0], firstWave, 0.5f, baseInc);
       const float second = oscillator(phase_[1], secondWave, 0.5f, secondInc);
@@ -222,12 +272,12 @@ float EMXVoice::nextSample(float frequency) {
     case EMXModel::chordOsc: {
       static const int8_t intervals[16][4] = {
         {0, 4, 7, 12}, {0, 4, 7, 9}, {0, 4, 7, 10}, {0, 4, 7, 11},
-        {0, 3, 6, 10}, {0, 3, 7, 12}, {0, 3, 7, 9}, {0, 3, 7, 10},
+        {0, 4, 6, 11}, {0, 3, 7, 12}, {0, 3, 7, 9}, {0, 3, 7, 10},
         {0, 3, 7, 11}, {0, 3, 6, 12}, {0, 3, 6, 9}, {0, 3, 6, 10},
         {0, 4, 8, 12}, {0, 4, 8, 10}, {0, 5, 7, 12}, {0, 5, 7, 10}
       };
-      const int chord = std::min(15, static_cast<int>(a * 16.0f));
-      const int voicing = static_cast<int>(lrintf(signedMacroValue(edit2_) / 21.0f));
+      const int chord = emxChordIndex(edit1_);
+      const int voicing = emxChordVoicing(edit2_);
       sample = 0.0f;
       for (int i = 0; i < 4; ++i) {
         const int position = i + voicing;
@@ -247,11 +297,11 @@ float EMXVoice::nextSample(float frequency) {
     case EMXModel::unisonOsc: {
       const uint8_t shape = wave_ / 4;
       const int count = 3 + wave_ % 4;
-      const float detune = 0.01f + a * 0.5f;
-      const float firstPitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float detune = emxUnisonDetuneCents(edit1_) / 100.0f;
+      const float firstPitch = emxPitchSemitones(edit2_);
       for (int i = 0; i < count; ++i) {
-        const float voicePitch = (i == 0 ? firstPitch : 0.0f) +
-          (i == 0 ? 0.0f : (i - (count - 1) * 0.5f) * detune);
+        const float voicePitch = i == 0 ? firstPitch :
+          (i % 2 ? -1.0f : 1.0f) * ((i + 1) / 2) * detune / (count / 2);
         const float increment = fminf(0.45f, baseInc * pitchRatio(voicePitch));
         if (i == 0) firstInc = increment;
         sample += oscillator(phase_[i], shape, 0.5f, increment);
@@ -264,7 +314,7 @@ float EMXVoice::nextSample(float frequency) {
     case EMXModel::ringMod: {
       const uint8_t firstWave = wave_ / 5;
       const uint8_t secondWave = wave_ % 5;
-      const float pitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float pitch = emxPitchSemitones(edit2_);
       const float secondInc = fminf(0.45f, baseInc * pitchRatio(pitch));
       const float first = oscillator(phase_[0], firstWave, 0.5f, baseInc);
       const float second = oscillator(phase_[1], secondWave, 0.5f, secondInc);
@@ -273,28 +323,34 @@ float EMXVoice::nextSample(float frequency) {
       break;
     }
     case EMXModel::oscSync: {
-      const float pitchRatioValue = exp2f(b * 4.0f);
+      const float pitchRatioValue = pitchRatio(emxWidePitchSemitones(edit2_));
       const float slaveInc = fminf(0.45f, baseInc * pitchRatioValue);
-      sample = waveFormOscillator(phase_[1], wave_, a, slaveInc);
-      phase_[1] += slaveInc;
-      if (phase_[1] >= 1.0f) phase_[1] = wrapPhase(phase_[1]);
-      phase_[0] += baseInc;
-      if (phase_[0] >= 1.0f) {
-        phase_[0] = wrapPhase(phase_[0]);
-        phase_[1] = 0.0f;
+      sample = waveFormOscillator(phase_[1], wave_, a, slaveInc) + syncCorrection_;
+      syncCorrection_ = 0.0f;
+      if (phase_[0] + baseInc >= 1.0f && baseInc > 0.0f) {
+        const float crossing = (1.0f - phase_[0]) / baseInc;
+        const float slaveAtReset = wrapPhase(phase_[1] + slaveInc * crossing);
+        const float step = waveFormOscillator(0.0f, wave_, a, slaveInc) -
+          waveFormOscillator(slaveAtReset, wave_, a, slaveInc);
+        sample += 0.5f * step * (1.0f - crossing) * (1.0f - crossing);
+        syncCorrection_ = -0.5f * step * crossing * crossing;
+        phase_[1] = slaveInc * (1.0f - crossing);
+      } else {
+        phase_[1] = wrapPhase(phase_[1] + slaveInc);
       }
+      phase_[0] = wrapPhase(phase_[0] + baseInc);
       advanceBasePhase = false;
       break;
     }
     case EMXModel::crossMod: {
       const uint8_t firstWave = wave_ / 5;
       const uint8_t secondWave = wave_ % 5;
-      const float pitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float pitch = emxPitchSemitones(edit2_);
       const float modInc = fminf(0.45f, baseInc * pitchRatio(pitch));
       const float mod = oscillator(phase_[1], secondWave, 0.5f, modInc);
-      const float masterInc = fminf(0.45f,
-        fmaxf(0.0f, baseInc * (1.0f + a * 12.0f * mod)));
-      sample = oscillator(phase_[0], firstWave, 0.5f, masterInc);
+      const float masterInc = std::max(-0.45f, std::min(0.45f,
+        baseInc * (1.0f + a * a * 12.0f * mod)));
+      sample = oscillator(phase_[0], firstWave, 0.5f, fabsf(masterInc));
       phase_[0] = wrapPhase(phase_[0] + masterInc);
       phase_[1] = wrapPhase(phase_[1] + modInc);
       advanceBasePhase = false;
@@ -304,22 +360,27 @@ float EMXVoice::nextSample(float frequency) {
       const float harmonic = harmonicRatio(edit2_);
       const float modInc = fminf(0.45f, baseInc * harmonic);
       const float mod = sinf(kTwoPi * phase_[1]);
-      const float modulatedPhase = wrapPhase(phase_[0] + mod * a * 0.45f);
-      sample = oscillator(modulatedPhase, wave_, 0.5f, baseInc);
+      const float displacement = mod * a * 0.45f;
+      const float modulatedPhase = wrapPhase(phase_[0] + displacement);
+      const float effectiveIncrement = fminf(0.45f, fabsf(baseInc + displacement - vpmPrevious_));
+      sample = oscillator(modulatedPhase, wave_, 0.5f, effectiveIncrement);
+      vpmPrevious_ = displacement;
       phase_[1] = wrapPhase(phase_[1] + modInc);
       break;
     }
     case EMXModel::waveShaping: {
-      const float pitch = signedMacroValue(edit2_) * (24.0f / 63.0f);
+      const float pitch = emxPitchSemitones(edit2_);
       const float secondInc = fminf(0.45f, baseInc * pitchRatio(pitch));
       const float input = 0.5f * (oscillator(phase_[0], 0, 0.5f, baseInc) +
                                   oscillator(phase_[1], 0, 0.5f, secondInc));
       if (wave_ == 0) {
-        const float drive = 1.0f + a * 11.0f;
-        const float shaped = tanhf(input * drive) / tanhf(drive);
+        const float shaped = sinf(input * (1.5707963f + a * 4.712389f));
         sample = input + a * (shaped - input);
       } else {
-        sample = input + a * (sinf(input * 3.0f) - input);
+        const float sine = 0.5f * (sinf(kTwoPi * phase_[0]) + sinf(kTwoPi * phase_[1]));
+        const float drive = 1.0f + a * 5.0f;
+        const float shaped = tanhf(sine * drive) / tanhf(drive);
+        sample = input + a * (shaped - input);
       }
       phase_[1] = wrapPhase(phase_[1] + secondInc);
       break;
@@ -337,43 +398,57 @@ float EMXVoice::nextSample(float frequency) {
       break;
     }
     case EMXModel::combOsc: {
-      const float combFrequency = frequency * exp2f(b * 4.0f);
-      const size_t delay = static_cast<size_t>(fminf(2047.0f,
-        fmaxf(1.0f, sampleRate_ / fmaxf(1.0f, combFrequency))));
+      const float combFrequency = frequency * pitchRatio(emxWidePitchSemitones(edit2_));
+      const float targetDelay = fminf(2046.0f,
+        fmaxf(2.0f, sampleRate_ / fmaxf(1.0f, combFrequency)));
+      if (combDelay_ == 0.0f) combDelay_ = targetDelay;
+      combDelay_ += (targetDelay - combDelay_) * fminf(1.0f, 40.0f / sampleRate_);
+      const size_t delay = static_cast<size_t>(combDelay_);
+      const float fraction = combDelay_ - delay;
       const size_t read = (combPosition_ + 2048 - delay) & 2047;
       const float dry = oscillator(phase_[0], wave_, 0.5f, baseInc);
-      const float delayed = combBuffer_[read];
+      const float delayed = combBuffer_[read] * (1.0f - fraction) +
+        combBuffer_[(read + 2047) & 2047] * fraction;
       sample = dry + delayed * a * 0.85f;
       combBuffer_[combPosition_] = dry + delayed * a * 0.75f;
       combPosition_ = (combPosition_ + 1) & 2047;
       break;
     }
     case EMXModel::formantOsc: {
-      const float widthRatio = 1.0f + a * 5.0f;
-      const float offset = signedMacroValue(edit2_) * (24.0f / 63.0f);
-      const float shiftedPhase = wrapPhase(phase_[0] * pitchRatio(offset));
-      const float secondFormant = wrapPhase(shiftedPhase * widthRatio);
-      sample = 0.55f * sinf(kTwoPi * shiftedPhase) +
-               0.45f * sinf(kTwoPi * secondFormant);
+      const float window = sinf(kPi * phase_[0]);
+      const float period = 1.0f / fmaxf(frequency, 1.0f);
+      const float first = fminf(formantFrequency_[0], sampleRate_ * 0.45f);
+      const float second = fminf(formantFrequency_[1], sampleRate_ * 0.45f);
+      sample = window * window * (0.55f * sinf(kTwoPi * phase_[0] * period * first) +
+               0.45f * sinf(kTwoPi * phase_[0] * period * second));
       break;
     }
     case EMXModel::noiseOsc: {
-      noiseClock_ += 1.0f / (1.0f + a * 127.0f);
+      noiseClock_ += noiseRate_;
       if (noiseClock_ >= 1.0f) {
         noiseClock_ -= floorf(noiseClock_);
         noiseSample_ = nextNoise();
       }
-      noiseLow_ += 0.05f * (noiseSample_ - noiseLow_);
-      noiseHigh_ += 0.05f * (noiseLow_ - noiseHigh_);
+      const float cutoff = fmaxf(10.0f, fminf(frequency, sampleRate_ * 0.4f));
+      if (cutoff != noiseFrequency_) {
+        noiseCoefficient_ = tanf(kPi * cutoff / sampleRate_);
+        noiseFrequency_ = cutoff;
+      }
+      const float g = noiseCoefficient_;
+      const float damping = 0.18f;
+      const float highPass = (noiseSample_ - (damping + g) * noiseBand_ - noiseLow_) /
+        (1.0f + g * (g + damping));
+      const float band = g * highPass + noiseBand_;
+      const float lowPass = g * band + noiseLow_;
+      noiseBand_ = g * highPass + band;
+      noiseLow_ = g * band + lowPass;
       const float color = (signedMacroValue(edit2_) + 63.0f) / 126.0f;
-      const float lowPass = noiseLow_;
-      const float highPass = noiseLow_ - noiseHigh_;
-      sample = lowPass * (1.0f - color) + highPass * color;
+      sample = tanhf((lowPass * (1.0f - color) + highPass * color) * 0.8f);
       break;
     }
     case EMXModel::tripleVco: {
-      const float inc2 = fminf(0.45f, baseInc * pitchRatio(signedMacroValue(edit1_) * (24.0f / 63.0f)));
-      const float inc3 = fminf(0.45f, baseInc * pitchRatio(signedMacroValue(edit2_) * (24.0f / 63.0f)));
+      const float inc2 = fminf(0.45f, baseInc * pitchRatio(emxPitchSemitones(edit1_)));
+      const float inc3 = fminf(0.45f, baseInc * pitchRatio(emxPitchSemitones(edit2_)));
       sample = (oscillator(phase_[0], (wave_ >> 2) & 1, 0.5f, baseInc) +
                 oscillator(phase_[1], (wave_ >> 1) & 1, 0.5f, inc2) +
                 oscillator(phase_[2], wave_ & 1, 0.5f, inc3)) / 3.0f;
