@@ -454,6 +454,8 @@ static int loadInstrumentAChChid(FILE* file, Instrument* instrument) {
   InstrumentAChChid* a = &instrument->chip.achchid;
   a->sidShape = 4;
   a->sidPulseWidth = 2048;
+  a->bluetribeModel = a->bluetribeWave = 0;
+  a->bluetribeEdit1 = a->bluetribeEdit2 = 16384;
   while (1) {
     char* line = peekLine(file);
     if (line == NULL || line[0] == '#') return 0;
@@ -465,6 +467,10 @@ static int loadInstrumentAChChid(FILE* file, Instrument* instrument) {
     else if (strncmp(line, "- Saturation: ", 14) == 0) sscanf(line, "- Saturation: %hhu", &a->saturation);
     else if (strncmp(line, "- SID shape: ", 13) == 0) sscanf(line, "- SID shape: %hhu", &a->sidShape);
     else if (strncmp(line, "- SID pulse: ", 13) == 0) sscanf(line, "- SID pulse: %hu", &a->sidPulseWidth);
+    else if (strncmp(line, "- Bluetribe model: ", 19) == 0) sscanf(line, "- Bluetribe model: %hhu", &a->bluetribeModel);
+    else if (strncmp(line, "- Bluetribe wave: ", 18) == 0) sscanf(line, "- Bluetribe wave: %hhu", &a->bluetribeWave);
+    else if (strncmp(line, "- Bluetribe edit1: ", 19) == 0) sscanf(line, "- Bluetribe edit1: %hu", &a->bluetribeEdit1);
+    else if (strncmp(line, "- Bluetribe edit2: ", 19) == 0) sscanf(line, "- Bluetribe edit2: %hu", &a->bluetribeEdit2);
     else if (strncmp(line, "- Cutoff: ", 10) == 0) sscanf(line, "- Cutoff: %hu", &a->cutoff);
     else if (strncmp(line, "- Resonance: ", 13) == 0) sscanf(line, "- Resonance: %hhu", &a->resonance);
     else if (strncmp(line, "- Env mod: ", 11) == 0) sscanf(line, "- Env mod: %hhu", &a->envMod);
@@ -1230,6 +1236,10 @@ static int saveInstrumentAChChid(FILE* file, Instrument* instrument) {
   fprintf(file, "- Saturation: %hhu\n", a->saturation);
   fprintf(file, "- SID shape: %hhu\n", a->sidShape);
   fprintf(file, "- SID pulse: %hu\n", a->sidPulseWidth);
+  fprintf(file, "- Bluetribe model: %hhu\n", a->bluetribeModel);
+  fprintf(file, "- Bluetribe wave: %hhu\n", a->bluetribeWave);
+  fprintf(file, "- Bluetribe edit1: %hu\n", a->bluetribeEdit1);
+  fprintf(file, "- Bluetribe edit2: %hu\n", a->bluetribeEdit2);
   fprintf(file, "- Cutoff: %hu\n", a->cutoff);
   fprintf(file, "- Resonance: %hhu\n", a->resonance);
   fprintf(file, "- Env mod: %hhu\n", a->envMod);

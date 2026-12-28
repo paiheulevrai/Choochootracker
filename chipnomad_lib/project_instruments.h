@@ -369,7 +369,7 @@ struct InstrumentBraids : InstrumentVoicePostSettings {
   uint16_t color;
 };
 
-enum class AChChidWave : uint8_t { square, saw, braids, sid };
+enum class AChChidWave : uint8_t { square, saw, braids, sid, bluetribe };
 struct InstrumentAChChid {
   AChChidWave wave;
   int8_t fineTune;
@@ -384,6 +384,10 @@ struct InstrumentAChChid {
   uint8_t envMod;
   uint16_t decay;
   uint8_t accent;
+  uint8_t bluetribeModel;
+  uint8_t bluetribeWave;
+  uint16_t bluetribeEdit1;
+  uint16_t bluetribeEdit2;
 };
 
 enum class DrumSynthEngine : uint8_t { kick, snare, hat, clap, tom, rim, fm, noise, cowbell, cymbal, shaker, clave, totalCount };

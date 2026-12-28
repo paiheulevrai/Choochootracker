@@ -536,7 +536,9 @@ void renderAChChidPreview(Bitmap* bitmap, const InstrumentAChChid* instrument) {
                   instrument->timbre, instrument->color, instrument->saturation,
                   instrument->sidShape, instrument->sidPulseWidth,
                   instrument->cutoff, instrument->resonance, instrument->envMod,
-                  instrument->decay, instrument->accent, 1.0f);
+                  instrument->decay, instrument->accent, 1.0f,
+                  instrument->bluetribeModel, instrument->bluetribeWave,
+                  instrument->bluetribeEdit1, instrument->bluetribeEdit2);
   voice.noteOn(48, false, false, 0);
   voice.render(samples, sizeof(samples) / sizeof(samples[0]));
   renderFloatPreview(bitmap, samples, sizeof(samples) / sizeof(samples[0]));

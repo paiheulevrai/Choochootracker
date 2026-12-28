@@ -66,9 +66,6 @@ static void drawStatic(void) {
   gfxSetFgColor(appSettings.colorScheme.textTitles);
   gfxPrint(0, 6, "Model");
   gfxPrint(0, 7, "WAVE");
-  gfxSetFgColor(appSettings.colorScheme.textLabel);
-  gfxPrint(0, 8, "EDIT 1");
-  gfxPrint(0, 9, "EDIT 2");
   InstrumentEMX* emx = &chipnomadState->project.instruments[cInstrument].chip.emx;
   instrumentCommonDrawVoicePostStatic(1);
   drawPreview(emx);
@@ -98,6 +95,7 @@ static void drawField(int col, int row, CellState state) {
     gfxSetFgColor(state == CellState::focus ? appSettings.colorScheme.cursor : appSettings.colorScheme.textTitles);
     gfxPrint(0, 6, "Model");
   } else if (!col && row >= 4 && row <= 6) {
+    gfxClearRect(0, row + 3, kColumnValueX[0], 1);
     fieldDrawLabel(0, row + 3, row == 4 ? "WAVE" :
       row == 5 ? emxEdit1Name(emx->model) : emxEdit2Name(emx->model), state);
   }

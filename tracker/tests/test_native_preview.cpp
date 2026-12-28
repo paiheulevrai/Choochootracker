@@ -4,6 +4,7 @@
 #include "app_ui_mock.h"
 #include "corelib_gfx.h"
 #include "clap_parameter_picker.h"
+#include "synth/emx_voice.h"
 #include "utils.h"
 #include <cstdio>
 #include <cstring>
@@ -26,6 +27,44 @@ struct NativePreviewFixture {
     cInstrument = previousInstrument;
   }
 };
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "Bluetribe parameter labels do not retain edit numbers or old labels") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::EMX).init(&instrument);
+  instrument.chip.emx.model = static_cast<uint8_t>(EMXModel::unisonOsc);
+  gfxClear();
+  screenInstrumentEMX.drawStatic();
+  screenInstrumentEMX.drawField(0, 5, CellState::normal);
+  screenInstrumentEMX.drawField(0, 6, CellState::normal);
+  CHECK(std::string(mockGfxCells[8], 8) == "Detune  ");
+  CHECK(std::string(mockGfxCells[9], 8) == "PitchOf ");
+
+  instrument.chip.emx.model = static_cast<uint8_t>(EMXModel::waveForm);
+  screenInstrumentEMX.drawField(0, 5, CellState::normal);
+  CHECK(std::string(mockGfxCells[8], 8) == "Wave    ");
+}
+
+TEST_CASE_FIXTURE(NativePreviewFixture, "aChChid displays and edits its Bluetribe oscillator") {
+  auto& instrument = chipnomadState->project.instruments[0];
+  getInstrumentFunctions(InstrumentType::AChChid).init(&instrument);
+  auto& acid = instrument.chip.achchid;
+  acid.wave = AChChidWave::bluetribe;
+  acid.bluetribeModel = static_cast<uint8_t>(EMXModel::unisonOsc);
+  acid.bluetribeWave = 2;
+  gfxClear();
+  screenInstrumentAChChid.drawStatic();
+  for (int row = 3; row < 8; ++row)
+    screenInstrumentAChChid.drawField(0, row, CellState::normal);
+  CHECK(std::string(mockGfxCells[7] + 8, 9) == "Bluetribe");
+  CHECK(std::string(mockGfxCells[8] + 8, 9) == "03 UNISON");
+  CHECK(std::string(mockGfxCells[9] + 8, 4) == "5Saw");
+  CHECK(std::string(mockGfxCells[10], 6) == "Detune");
+  CHECK(std::string(mockGfxCells[11], 7) == "PitchOf");
+  CHECK(screenInstrumentAChChid.isCellValid(0, 7));
+  const uint16_t oldEdit = acid.bluetribeEdit2;
+  REQUIRE(screenInstrumentAChChid.onEdit(0, 7, CellEditAction::increase));
+  CHECK(acid.bluetribeEdit2 > oldEdit);
 }
 
 TEST_CASE_FIXTURE(NativePreviewFixture, "SID redraw renders without an FM amp and FM keeps its optional overlay") {

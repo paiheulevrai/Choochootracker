@@ -7,6 +7,7 @@
 #include "selection_popup.h"
 #include "waveform_display.h"
 #include "synth/multimode_filter.h"
+#include "synth/emx_voice.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -16,10 +17,12 @@ static Bitmap* previewBitmap;
 static InstrumentAChChid* instrument() { return &chipnomadState->project.instruments[cInstrument].chip.achchid; }
 static int isBraids() { return instrument()->wave == AChChidWave::braids; }
 static int isSID() { return instrument()->wave == AChChidWave::sid; }
+static int isBluetribe() { return instrument()->wave == AChChidWave::bluetribe; }
 static const char* const sidShapes[] = {"off", "tri", "saw", "TS", "pls", "TP", "SP", "TSP", "noi"};
 static const char* waveName(AChChidWave wave) {
   switch (wave) { case AChChidWave::square: return "Square"; case AChChidWave::saw: return "Saw";
-    case AChChidWave::braids: return "Braids"; case AChChidWave::sid: return "SID"; }
+    case AChChidWave::braids: return "Braids"; case AChChidWave::sid: return "SID";
+    case AChChidWave::bluetribe: return "Bluetribe"; }
   return "Saw";
 }
 static int editLogarithmic16(CellEditAction action, uint16_t* value, uint16_t min, uint16_t max) {
@@ -44,16 +47,41 @@ static void selectModel(int value) {
 }
 static void cancelModel() { screenSetup(&screenInstrument, cInstrument); }
 static void openModel() { selectionPopupSetup("BRAIDS MODEL", braidsCategories, braidsCategoryCount, instrument()->model, selectModel, cancelModel); screenSetup(&screenSelectionPopup, 0); }
+static void selectBluetribeModel(int value) {
+  EditHistoryScope history("Instrument model");
+  if (!editHistoryCaptureModel(cInstrument)) return;
+  instrument()->bluetribeModel = (uint8_t)value;
+  if (instrument()->bluetribeWave >= emxWaveCount(value)) instrument()->bluetribeWave = 0;
+  projectModified = 1; screenSetup(&screenInstrument, cInstrument);
+}
+static void selectBluetribeWave(int value) {
+  EditHistoryScope history("Instrument waveform");
+  if (!editHistoryCaptureInstrument(cInstrument)) return;
+  instrument()->bluetribeWave = (uint8_t)value;
+  projectModified = 1; screenSetup(&screenInstrument, cInstrument);
+}
+static void openBluetribeSelection(bool model) {
+  InstrumentAChChid* a = instrument();
+  int count = 0;
+  const SelectionItem* options = model ? emxCategories : emxWaveOptions(a->bluetribeModel, &count);
+  if (model) count = emxCategoryCount;
+  if (!count) return;
+  selectionPopupSetup(model ? "BLUETRIBE MODEL" : "BLUETRIBE WAVE", options, count,
+    model ? a->bluetribeModel : a->bluetribeWave,
+    model ? selectBluetribeModel : selectBluetribeWave, cancelModel);
+  screenSetup(&screenSelectionPopup, 0);
+}
 static int columns(int row) { return row < 3 ? instrumentCommonColumnCount(row) : 2; }
 static int isCellValid(int col,int row) {
   if (row < 3 || col) return 1;
-  return row <= (isBraids() ? 7 : isSID() ? 6 : 4);
+  return row <= (isBraids() || isBluetribe() ? 7 : isSID() ? 6 : 4);
 }
 static void drawStatic() {
   instrumentCommonDrawStatic();
   gfxSetFgColor(appSettings.colorScheme.textTitles); gfxPrint(0,6,"OSCILLATOR"); gfxPrint(kColumnNameX[1],6,"303 FILTER");
   gfxSetFgColor(appSettings.colorScheme.textLabel); gfxPrint(0,7,"Wave");
   if (isBraids()) { gfxPrint(0,8,"Model"); gfxPrint(0,9,"Timbre"); gfxPrint(0,10,"Color"); gfxPrint(0,11,"Shaper"); }
+  else if (isBluetribe()) { gfxPrint(0,8,"Model"); gfxPrint(0,9,"Wave"); gfxPrint(0,10,emxEdit1Name(instrument()->bluetribeModel)); gfxPrint(0,11,emxEdit2Name(instrument()->bluetribeModel)); }
   else if (isSID()) { gfxPrint(0,8,"Shape"); gfxPrint(0,9,"Width"); gfxPrint(0,10,"Shaper"); }
   else gfxPrint(0,8,"Fine");
   static const char* const right[]={"Cutoff","Reso","Env Mod","Decay","Accent"};
@@ -70,10 +98,15 @@ static void drawCursor(int col,int row) {
   const int x = kColumnValueX[col ? 1 : 0];
   if (!col) {
     if (row == 3) gfxCursor(x, 7, strlen(waveName(a->wave)));
-    else if (row == 4) gfxCursor(x, 8, isBraids() ? 3 + min((int)strlen(modelCatalogName(InstrumentType::Braids, a->model)), 6)
+    else if (row == 4) gfxCursor(x, 8, isBluetribe() ? 3 + (int)strlen(emxDisplayName(a->bluetribeModel))
+                                       : isBraids() ? 3 + min((int)strlen(modelCatalogName(InstrumentType::Braids, a->model)), 6)
                                        : isSID() ? 3 + (int)strlen(sidShapes[a->sidShape >= 1 && a->sidShape <= 8 ? a->sidShape : 4])
                                        : kFieldNumberWidth);
-    else if (row >= 5 && row <= 7) gfxCursor(x, row + 4, kFieldNumberWidth);
+    else if (row == 5 && isBluetribe()) {
+      int count = 0;
+      const SelectionItem* options = emxWaveOptions(a->bluetribeModel, &count);
+      gfxCursor(x, 9, strlen(options && a->bluetribeWave < count ? options[a->bluetribeWave].label : "NONE"));
+    } else if (row >= 5 && row <= 7) gfxCursor(x, row + 4, kFieldNumberWidth);
     return;
   }
   gfxCursor(x, row + 4, kFieldNumberWidth);
@@ -86,17 +119,19 @@ static void drawField(int col,int row,CellState state) {
   // The selected field's label lights up with its value.
   static const char* const braids[]={"Wave","Model","Timbre","Color","Shaper"};
   static const char* const sid[]={"Wave","Shape","Width","Shaper"};
+  const char* bluetribe[]={"Wave","Model","Wave",emxEdit1Name(a->bluetribeModel),emxEdit2Name(a->bluetribeModel)};
   static const char* const right[]={"Cutoff","Reso","Env Mod","Decay","Accent"};
   if(col) fieldDrawLabel(kColumnNameX[1],row+4,right[row-3],state);
+  else if(isBluetribe()) fieldDrawLabel(0,row+4,bluetribe[row-3],state);
   else if(isBraids()) fieldDrawLabel(0,row+4,braids[row-3],state);
   else if(isSID() && row<=6) fieldDrawLabel(0,row+4,sid[row-3],state);
   else if(row<=4) fieldDrawLabel(0,row+4,row==4?"Fine":"Wave",state);
   else return;
   const int x=kColumnValueX[col?1:0], y=row+4;
-  gfxClearRect(x,y,kFieldNumberWidth,1);
+  gfxClearRect(x,y,col ? kFieldNumberWidth : kColumnNameX[1] - x,1);
   gfxSetFgColor(fieldValueColor(state));
   if(!col && row==3) { gfxSetFgColor(fieldNameColor(state)); gfxPrint(x,y,waveName(a->wave)); }
-  else if(!isBraids() && !isSID() && row==4 && !col) {
+  else if(!isBraids() && !isSID() && !isBluetribe() && row==4 && !col) {
     // Fine runs from -99 to +99: three characters, and a bar from the middle.
     gfxPrintf(x,y,"%+03d",a->fineTune);
     fieldDrawBar(x+3,y,kFieldBarWidth-1,(a->fineTune+99)/198.0f,state,true);
@@ -106,6 +141,18 @@ static void drawField(int col,int row,CellState state) {
     gfxSetFgColor(fieldNameColor(state));
     gfxPrintf(x+3,y,"%.6s",modelCatalogName(InstrumentType::Braids,a->model));
   }
+  else if(isBluetribe() && row==4 && !col) {
+    gfxPrintf(x,y,"%02u",a->bluetribeModel);
+    gfxSetFgColor(fieldNameColor(state));
+    gfxPrint(x+3,y,emxDisplayName(a->bluetribeModel));
+  }
+  else if(isBluetribe() && row==5 && !col) {
+    int count = 0;
+    const SelectionItem* options = emxWaveOptions(a->bluetribeModel, &count);
+    gfxPrint(x,y,options && a->bluetribeWave < count ? options[a->bluetribeWave].label : "NONE");
+  }
+  else if(isBluetribe() && row==6 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit1,32767),state,-1.0f,false,instrumentLivePosition(liveSource1));
+  else if(isBluetribe() && row==7 && !col) fieldDrawNumber(x,y,controlFromRange(a->bluetribeEdit2,32767),state,-1.0f,false,instrumentLivePosition(liveSource2));
   else if(isSID() && row==4 && !col) {
     gfxPrintf(x,y,"%02u",a->sidShape);
     gfxSetFgColor(fieldNameColor(state));
@@ -124,11 +171,15 @@ static void drawField(int col,int row,CellState state) {
   else if(col && row==7) fieldDrawNumber(x,y,controlFromRange(a->accent,100),state,-1.0f,false,instrumentLivePosition(liveSource6));
 }
 bool instrumentAChChidLiveCell(int control, int* col, int* row) {
-  // Timbre, Color and Shaper only exist with the Braids wave.
+  // The first three live controls depend on the oscillator.
   static const int cells[liveControlCount][2] = {{0, 5}, {0, 6}, {0, 7}, {1, 5}, {1, 6}, {1, 7},
                                                  {-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}, {1, 3}, {1, 4}};
   if (control < 0 || control >= liveControlCount || cells[control][0] < 0) return false;
-  if (control <= liveSource3 && !isBraids()) return false;
+  if (control <= liveSource3 && !isBraids() && !isBluetribe()) return false;
+  if (isBluetribe() && control <= liveSource3) {
+    if (control == liveSource3) return false;
+    *col = 0; *row = control == liveSource1 ? 6 : 7; return true;
+  }
   *col = cells[control][0];
   *row = cells[control][1];
   return true;
@@ -136,8 +187,18 @@ bool instrumentAChChidLiveCell(int control, int* col, int* row) {
 static int onEdit(int col,int row,CellEditAction action) {
   if(row<3) return instrumentCommonOnEdit(col,row,action);
   InstrumentAChChid* a=instrument(); int ok=0;
-  if(row==3 && !col) ok=edit8noLast(action,(uint8_t*)&a->wave,1,0,3);
-  else if(!isBraids() && !isSID() && row==4 && !col) ok=editSigned8(action,&a->fineTune,1,-99,99);
+  if(row==3 && !col) ok=edit8noLast(action,(uint8_t*)&a->wave,1,0,4);
+  else if(!isBraids() && !isSID() && !isBluetribe() && row==4 && !col) ok=editSigned8(action,&a->fineTune,1,-99,99);
+  else if(isBluetribe() && row==4 && !col) {
+    ok=edit8noLast(action,&a->bluetribeModel,1,0,(int)EMXModel::totalCount-1);
+    if(ok && a->bluetribeWave >= emxWaveCount(a->bluetribeModel)) a->bluetribeWave=0;
+  }
+  else if(isBluetribe() && row==5 && !col) {
+    int count=emxWaveCount(a->bluetribeModel);
+    if(count) ok=edit8noLast(action,&a->bluetribeWave,1,0,count-1);
+  }
+  else if(isBluetribe() && row==6 && !col) ok=editOscillatorParameter(action,&a->bluetribeEdit1);
+  else if(isBluetribe() && row==7 && !col) ok=editOscillatorParameter(action,&a->bluetribeEdit2);
   else if(isBraids() && row==4 && !col) ok=edit8noLast(action,&a->model,1,0,46);
   else if(isBraids() && row==5 && !col) ok=editOscillatorParameter(action,&a->timbre);
   else if(isBraids() && row==6 && !col) ok=editOscillatorParameter(action,&a->color);
@@ -154,14 +215,24 @@ static int onEdit(int col,int row,CellEditAction action) {
   if(ok){projectModified=1;screenFullRedraw(&screenInstrumentAChChid);} return ok;
 }
 static int onInput(int down,int keys,int taps) {
-  if(screenInstrumentAChChid.cursorRow!=4||screenInstrumentAChChid.cursorCol||!isBraids()){modelButtonDown=0;return 0;}
+  const int row = screenInstrumentAChChid.cursorRow;
+  if(screenInstrumentAChChid.cursorCol || !((row==4 && (isBraids() || isBluetribe())) || (row==5 && isBluetribe()))){modelButtonDown=0;return 0;}
   PopupEditInput input=popupEditInput(down,keys,&modelButtonDown);
   if(input==PopupEditInput::cycle) {
-    cycle8(&instrument()->model,keys==(keyEdit|keyRight)?1:-1,0,46,0);
+    int direction=keys==(keyEdit|keyRight)?1:-1;
+    if (isBraids()) cycle8(&instrument()->model,direction,0,46,0);
+    else if(row==4) {
+      cycle8(&instrument()->bluetribeModel,direction,0,(int)EMXModel::totalCount-1,0);
+      if(instrument()->bluetribeWave>=emxWaveCount(instrument()->bluetribeModel)) instrument()->bluetribeWave=0;
+    } else {
+      int count=emxWaveCount(instrument()->bluetribeModel);
+      if(!count) return 1;
+      cycle8(&instrument()->bluetribeWave,direction,0,count-1,0);
+    }
     projectModified=1; screenFullRedraw(&screenInstrumentAChChid); return 1;
   }
   if(input==PopupEditInput::hold) return 1;
-  if(input==PopupEditInput::open){openModel();return 1;}
+  if(input==PopupEditInput::open){if(isBraids()) openModel(); else openBluetribeSelection(row==4); return 1;}
   return 0;
 }
 ScreenData screenInstrumentAChChid={.rows=8,.cursorRow=0,.cursorCol=0,.topRow=0,.selectMode=-1,.playbackLevel=ScreenPlaybackLevel::none,.getColumnCount=columns,.drawStatic=drawStatic,.drawCursor=drawCursor,.drawSelection=NULL,.drawRowHeader=NULL,.drawColHeader=NULL,.drawField=drawField,.onEdit=onEdit,.onInput=onInput,.onRawInput=NULL,.isCellValid=isCellValid,.getLoopRange=NULL};

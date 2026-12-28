@@ -403,6 +403,8 @@ static int initAChChidInstrument(Instrument* instrument) {
   a->saturation = 0;
   a->sidShape = 4;
   a->sidPulseWidth = 2048;
+  a->bluetribeModel = a->bluetribeWave = 0;
+  a->bluetribeEdit1 = a->bluetribeEdit2 = 16384;
   a->cutoff = 1000;
   a->resonance = 0;
   a->envMod = 25;
@@ -903,7 +905,7 @@ int instrumentMotionDestination(const Instrument* instrument, int destination, F
     case InstrumentType::BYOWTBL:
       *base = destination == 3 ? instrument->chip.byowtbl.detune : destination == 4 ? instrument->chip.byowtbl.mix : destination == 5 ? instrument->chip.byowtbl.frameIndex[0] : destination == 6 ? instrument->chip.byowtbl.frameIndex[1] : destination == 7 ? instrument->chip.byowtbl.filterCutoffHz : instrument->chip.byowtbl.filterResonance; break;
     case InstrumentType::AChChid:
-      *base = destination == 3 ? instrument->chip.achchid.cutoff : destination == 4 ? instrument->chip.achchid.resonance * 255 / 100 : destination == 5 ? instrument->chip.achchid.envMod * 255 / 100 : destination == 6 ? instrument->chip.achchid.decay * 255 / 2000 : destination == 7 ? instrument->chip.achchid.accent * 255 / 100 : destination == 8 ? (instrument->chip.achchid.timbre + 64) / 129 : (instrument->chip.achchid.color + 64) / 129; break;
+      *base = destination == 3 ? instrument->chip.achchid.cutoff : destination == 4 ? instrument->chip.achchid.resonance * 255 / 100 : destination == 5 ? instrument->chip.achchid.envMod * 255 / 100 : destination == 6 ? instrument->chip.achchid.decay * 255 / 2000 : destination == 7 ? instrument->chip.achchid.accent * 255 / 100 : destination == 8 ? ((instrument->chip.achchid.wave == AChChidWave::bluetribe ? instrument->chip.achchid.bluetribeEdit1 : instrument->chip.achchid.timbre) + 64) / 129 : ((instrument->chip.achchid.wave == AChChidWave::bluetribe ? instrument->chip.achchid.bluetribeEdit2 : instrument->chip.achchid.color) + 64) / 129; break;
     case InstrumentType::DigiSophie:
     case InstrumentType::DrumSynth:
       *base = destination == 3 ? instrument->chip.drumSynth.decay : destination == 4 ? instrument->chip.drumSynth.tone : destination == 5 ? instrument->chip.drumSynth.sweep : destination == 6 ? instrument->chip.drumSynth.noise : destination == 7 ? instrument->chip.drumSynth.fm : destination == 8 ? instrument->chip.drumSynth.drive : destination == 9 ? instrument->chip.drumSynth.filterCutoffHz : instrument->chip.drumSynth.filterResonance; break;
@@ -1045,8 +1047,13 @@ int instrumentSetCCDestination(Instrument* instrument, int destination, uint8_t 
       else if (destination == 5) instrument->chip.achchid.envMod = ccScale(cc, 100);
       else if (destination == 6) instrument->chip.achchid.decay = ccScale(cc, 2000);
       else if (destination == 7) instrument->chip.achchid.accent = ccScale(cc, 100);
-      else if (destination == 8) instrument->chip.achchid.timbre = value;
-      else if (destination == 9) instrument->chip.achchid.color = value;
+      else if (destination == 8) {
+        if (instrument->chip.achchid.wave == AChChidWave::bluetribe) instrument->chip.achchid.bluetribeEdit1 = value;
+        else instrument->chip.achchid.timbre = value;
+      } else if (destination == 9) {
+        if (instrument->chip.achchid.wave == AChChidWave::bluetribe) instrument->chip.achchid.bluetribeEdit2 = value;
+        else instrument->chip.achchid.color = value;
+      }
       else return 0;
       break;
     case InstrumentType::DigiSophie:

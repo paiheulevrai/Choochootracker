@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "voice_post_processor.h"
+#include "voice_declick.h"
 
 enum class EMXModel : uint8_t {
   waveForm,
@@ -42,10 +43,11 @@ class EMXVoice {
   void noteOff();
   void kill();
   void render(float* output, size_t samples);
+  float nextOscillatorSample(float frequency) { return nextSample(frequency); }
 
   uint8_t model() const { return model_; }
-  bool active() const { return active_; }
-  float envelopeLevel() const { return post_.envelopeLevel(); }
+  bool active() const { return active_ || declick_.tailActive(); }
+  float envelopeLevel() const { return active_ ? post_.envelopeLevel() : 0.0f; }
 
  private:
   float nextSample(float frequency);
@@ -67,6 +69,7 @@ class EMXVoice {
   uint16_t edit1_, edit2_;
   bool active_;
   VoicePostProcessor<> post_;
+  VoiceDeclick declick_;
 };
 
 #endif

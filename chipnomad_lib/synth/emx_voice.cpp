@@ -80,6 +80,7 @@ void EMXVoice::init(float sampleRate) {
   edit1_ = edit2_ = 16384;
   active_ = false;
   post_.init(sampleRate_);
+  declick_.init(sampleRate_);
 }
 
 bool EMXVoice::setModel(uint8_t model) {
@@ -120,8 +121,10 @@ void EMXVoice::setEnvelope(float attackSeconds, float decaySeconds,
 }
 
 void EMXVoice::noteOn() {
+  const bool retriggering = active_;
+  declick_.trigger(true);
   active_ = true;
-  post_.noteOn(true);
+  post_.noteOn(!retriggering);
 }
 
 void EMXVoice::noteOff() {
@@ -129,6 +132,7 @@ void EMXVoice::noteOff() {
 }
 
 void EMXVoice::kill() {
+  declick_.cut(active_);
   active_ = false;
   post_.kill();
   memset(combBuffer_, 0, sizeof(combBuffer_));
@@ -191,6 +195,7 @@ float EMXVoice::nextSample(float frequency) {
   const float a = macroValue(edit1_);
   const float b = macroValue(edit2_);
   const float baseInc = fminf(0.45f, fmaxf(0.0f, frequency / sampleRate_));
+  float firstInc = baseInc;
   float sample = 0.0f;
   bool advanceBasePhase = true;
 
@@ -230,6 +235,7 @@ float EMXVoice::nextSample(float frequency) {
         const int octave = static_cast<int>(floorf(position / 4.0f));
         const float semitones = intervals[chord][source] + octave * 12.0f;
         const float increment = fminf(0.45f, baseInc * pitchRatio(semitones));
+        if (i == 0) firstInc = increment;
         const int phaseIndex = i == 0 ? 0 : i;
         sample += oscillator(phase_[phaseIndex], wave_, 0.5f, increment);
         if (phaseIndex != 0)
@@ -247,6 +253,7 @@ float EMXVoice::nextSample(float frequency) {
         const float voicePitch = (i == 0 ? firstPitch : 0.0f) +
           (i == 0 ? 0.0f : (i - (count - 1) * 0.5f) * detune);
         const float increment = fminf(0.45f, baseInc * pitchRatio(voicePitch));
+        if (i == 0) firstInc = increment;
         sample += oscillator(phase_[i], shape, 0.5f, increment);
         if (i != 0)
           phase_[i] = wrapPhase(phase_[i] + increment);
@@ -378,20 +385,20 @@ float EMXVoice::nextSample(float frequency) {
       break;
   }
 
-  if (advanceBasePhase) phase_[0] = wrapPhase(phase_[0] + baseInc);
+  if (advanceBasePhase) phase_[0] = wrapPhase(phase_[0] + firstInc);
   return sample * 0.7f;
 }
 
 void EMXVoice::render(float* output, size_t samples) {
   if (!output) return;
   if (!active_) {
-    memset(output, 0, samples * sizeof(float));
+    declick_.renderTail(output, samples);
     return;
   }
 
   const float frequency = 440.0f * exp2f((pitch_ - 69.0f) / 12.0f);
   for (size_t i = 0; i < samples; ++i) {
-    output[i] = post_.process(nextSample(frequency));
+    output[i] = declick_.process(post_.process(nextSample(frequency)));
     if (!post_.envelopeActive()) {
       active_ = false;
       memset(output + i + 1, 0, (samples - i - 1) * sizeof(float));

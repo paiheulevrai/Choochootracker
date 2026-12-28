@@ -3225,7 +3225,7 @@ int chipnomadRender(ChipNomadState* state, float* buffer, int samples, const flo
     audioRecorderBeginTrackChunk();
     renderChipTracks(state, frames);
     renderMonoVoiceTracks(state, state->braidsVoices, frames);
-    renderMonoVoiceTracks(state, state->emxVoices, frames);
+    renderMonoVoiceTracks(state, state->emxVoices, frames, true);
     // Removed chord slots may still have a short de-click tail after KILL.
     renderStereoVoiceTracks(state, state->soundbankVoices, frames, true);
     // Sample voices keep the same short de-click tail after KILL/retrigger.
@@ -3964,7 +3964,9 @@ static void updateAChChidVoices(ChipNomadState* state) {
     InstrumentAChChid* a = &project->instruments[track->note.instrument].chip.achchid;
     int cutoff = a->cutoff, resonance = a->resonance, envMod = a->envMod;
     int decay = a->decay, accent = a->accent;
-    int timbre = a->timbre, color = a->color;
+    const bool bluetribe = a->wave == AChChidWave::bluetribe;
+    int timbre = bluetribe ? a->bluetribeEdit1 : a->timbre;
+    int color = bluetribe ? a->bluetribeEdit2 : a->color;
     int fine = a->fineTune + track->note.fineOffset;
     float gain = phraseGain(playback, track, &project->instruments[track->note.instrument]);
     if (track->note.fx[fxACF].isOn) cutoff = instrumentFXCutoff(track->note.fx[fxACF].fxValue);
@@ -3972,7 +3974,7 @@ static void updateAChChidVoices(ChipNomadState* state) {
     if (track->note.fx[fxAEM].isOn) envMod = track->note.fx[fxAEM].fxValue * 100 / 255;
     if (track->note.fx[fxADC].isOn) decay = 200 + track->note.fx[fxADC].fxValue * 1800 / 255;
     if (track->note.fx[fxAAC].isOn) accent = track->note.fx[fxAAC].fxValue * 100 / 255;
-    if (a->wave == AChChidWave::braids) {
+    if (a->wave == AChChidWave::braids || bluetribe) {
       timbre = slewEngineFX(track, fxATM, track->note.fx[fxATM].isOn ? track->note.fx[fxATM].fxValue : timbre / 129) * 129;
       color = slewEngineFX(track, fxACL, track->note.fx[fxACL].isOn ? track->note.fx[fxACL].fxValue : color / 129) * 129;
     }
@@ -3987,8 +3989,8 @@ static void updateAChChidVoices(ChipNomadState* state) {
         case 5: envMod += playbackModScaleToRange(mod->outValue, 100); break;
         case 6: decay += playbackModScaleToRange(mod->outValue, 1800); break;
         case 7: accent += playbackModScaleToRange(mod->outValue, 100); break;
-        case 8: if (a->wave == AChChidWave::braids) timbre += playbackModScaleToRange(mod->outValue, 32767); break;
-        case 9: if (a->wave == AChChidWave::braids) color += playbackModScaleToRange(mod->outValue, 32767); break;
+        case 8: if (a->wave == AChChidWave::braids || bluetribe) timbre += playbackModScaleToRange(mod->outValue, 32767); break;
+        case 9: if (a->wave == AChChidWave::braids || bluetribe) color += playbackModScaleToRange(mod->outValue, 32767); break;
       }
     }
     recordLiveControls(track, {controlFromRange(clampInt(timbre, 0, 32767), 32767), controlFromRange(clampInt(color, 0, 32767), 32767),
@@ -4002,7 +4004,9 @@ static void updateAChChidVoices(ChipNomadState* state) {
         a->model, (uint16_t)clampInt(timbre, 0, 32767), (uint16_t)clampInt(color, 0, 32767), a->saturation, a->sidShape, a->sidPulseWidth,
         (uint16_t)clampInt(cutoff, 200, FILTER_CUTOFF_MAX_HZ), (uint8_t)clampInt(resonance, 0, 100),
         (uint8_t)clampInt(envMod, 0, 100), (uint16_t)clampInt(decay, 200, 2000),
-        (uint8_t)clampInt(accent, 0, 100), (gain < 0.0f ? 0.0f : gain) / track->chordVoiceCount);
+        (uint8_t)clampInt(accent, 0, 100), (gain < 0.0f ? 0.0f : gain) / track->chordVoiceCount,
+        a->bluetribeModel, a->bluetribeWave,
+        (uint16_t)clampInt(timbre, 0, 32767), (uint16_t)clampInt(color, 0, 32767));
   }
 }
 

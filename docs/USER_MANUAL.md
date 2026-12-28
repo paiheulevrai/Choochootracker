@@ -1215,7 +1215,7 @@ are approximations, not a component-accurate transcription.
 | `WAVE FORM` | Saw, pulse, triangle, sine | Waveform shape | Oscillator 2 pitch, ±2 octaves |
 | `DUAL OSC` | 20 oscillator 1/2 waveform pairs | Oscillator balance | Oscillator 2 pitch, ±2 octaves |
 | `CHORD OSC` | Saw, square, triangle, sine | 16 chord names | Chord voicing, -3 to +3 |
-| `UNISON OSC` | 3-6 voices in saw, square, triangle, or sine | Detune | Oscillator 1 pitch, ±2 octaves |
+| `UNISON OSC` | 3-6 voices in saw, square, triangle, or sine | Detune | `PitchOf`: pitch offset of one oscillator relative to the others, ±2 octaves (center is neutral) |
 | `RING MOD` | 20 oscillator 1/2 waveform pairs | Dry/ring balance | Modulator pitch, ±2 octaves |
 | `OSC SYNC` | Slave saw, pulse, triangle, or sine | Slave waveform shape | Slave pitch, 0-4 octaves |
 | `CROSS MOD` | 20 oscillator 1/2 waveform pairs | Modulation depth | Modulator pitch, ±2 octaves |
@@ -1233,6 +1233,8 @@ the selected model. `TRIPLE VCO` WAVE labels use `S` for saw and `Q` for square,
 in OSC1-to-OSC3 order. Oscillator 1 follows the note pitch; oscillators 2 and 3
 have independent pitch offsets, centered at neutral.
 This model is an approximation, not a hardware emulation.
+Bluetribe applies a short de-click transition at note triggers and forced cuts;
+the filter state is preserved when a sounding note is retriggered.
 
 PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
 standard multimode filter and ADSR envelope; the engine does not include the
@@ -1241,13 +1243,13 @@ emulation.
 
 ### aChChid
 
-**aChChid** is a monophonic acid bass engine based on Open303. `Square` and `Saw` use its native TB-303 oscillator, filter, envelope and accent behaviour. `Braids` and `SID` replace only the oscillator, then continue through the same 303 filter and amplifier path. Braids offers Model, Timbre, Color and Shaper. SID offers Shape (triangle, saw, pulse, noise or the four SID waveform combinations), Width (pulse width) and Shaper. Width affects only forms containing a pulse. Shaper progresses from soft saturation into wavefolding. SID does not use the SID chip's filter or envelope. aChChid does not use ChooChooTracker's unified post-filter or ADSR.
+**aChChid** is a monophonic acid bass engine based on Open303. `Square` and `Saw` use its native TB-303 oscillator, filter, envelope and accent behaviour. `Braids`, `SID` and `Bluetribe` replace only the oscillator, then continue through the same 303 filter and amplifier path. Braids offers Model, Timbre, Color and Shaper. SID offers Shape (triangle, saw, pulse, noise or the four SID waveform combinations), Width (pulse width) and Shaper. Width affects only forms containing a pulse. Bluetribe offers its models, waveforms and model-specific parameters. The Braids and SID Shaper progresses from soft saturation into wavefolding; Bluetribe bypasses it. SID and Bluetribe do not use their standalone filters or envelopes in aChChid. aChChid does not use ChooChooTracker's unified post-filter or ADSR.
 
 Cutoff and Decay use logarithmic editing: **EDIT + LEFT/RIGHT** moves by one
 musical control step, while **EDIT + UP/DOWN** moves by sixteen steps. Cutoff
 covers 200 Hz to 20 kHz; Decay covers 200 ms to 2 s.
 
-An `F` in the note volume column triggers an accent. Normal notes use a half-step gate (3 ticks in the default 6-tick groove). `ASL` slides to that note from the previous pitch without retriggering the 303 envelope; it automatically holds the preceding gate, and `ASL 00` gives a `60 ms` glide. `ATY` keeps its note open for the whole current step. Notes without `ASL` always retrigger. Modulation destinations include Decay and Accent, plus Timbre and Color in Braids wave mode.
+An `F` in the note volume column triggers an accent. Normal notes use a half-step gate (3 ticks in the default 6-tick groove). `ASL` slides to that note from the previous pitch without retriggering the 303 envelope; it automatically holds the preceding gate, and `ASL 00` gives a `60 ms` glide. `ATY` keeps its note open for the whole current step. Notes without `ASL` always retrigger. Modulation destinations include Decay and Accent, plus Timbre and Color in Braids wave mode. In Bluetribe mode, Timbre and Color instead control its first and second model parameters, including through `ATM` and `ACL`.
 
 ### Bogie
 

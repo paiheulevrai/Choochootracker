@@ -67,6 +67,7 @@ void instrumentCommonDrawEnvelopePreview(uint8_t, uint8_t, uint8_t, uint8_t, uin
   mockEnvelopePreviewRows = rows;
 }
 int instrumentCommonDrawVoicePostCursor(int, int) { return 0; }
+void instrumentCommonDrawVoicePostStatic(int) {}
 int instrumentCommonDrawVoicePostField(int, int, CellState, const InstrumentVoicePostSettings*) { return 0; }
 int instrumentCommonOnEditVoicePost(int, int, CellEditAction, InstrumentVoicePostSettings*) { return 0; }
 const AppScreen screenFileBrowser = {nullptr, nullptr, noOp, noOp, ignoreInput};

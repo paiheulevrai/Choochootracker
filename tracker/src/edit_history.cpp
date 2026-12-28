@@ -71,7 +71,8 @@ int model(const Instrument& i) {
     case InstrumentType::Sintered: return int(i.chip.sintered.model);
     case InstrumentType::DrumSynth:
     case InstrumentType::DigiSophie: return int(i.chip.drumSynth.engine);
-    case InstrumentType::AChChid: return int(i.chip.achchid.wave) * 256 + i.chip.achchid.model;
+    case InstrumentType::AChChid: return int(i.chip.achchid.wave) * 256 +
+      (i.chip.achchid.wave == AChChidWave::bluetribe ? i.chip.achchid.bluetribeModel : i.chip.achchid.model);
     default: return -1;
   }
 }

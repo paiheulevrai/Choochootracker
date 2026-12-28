@@ -1,7 +1,9 @@
 #include "doctest.h"
 #include "synth/emx_voice.h"
 #include "screens/model_catalog.h"
+#include "synth/multimode_filter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -103,7 +105,7 @@ TEST_CASE("EMX control names match the manual's per-model EDIT roles") {
     "Depth", "Depth", "Shape", "OSC2H", "FBK", "Formant", "Rate", "OSC2Pt"
   };
   static const char* edit2[] = {
-    "OSC2Pt", "OSC2Pt", "Voicing", "OSC1Pt", "ModPt", "ModPt",
+    "OSC2Pt", "OSC2Pt", "Voicing", "PitchOf", "ModPt", "ModPt",
     "ModPt", "ModHarm", "OSC2Pt", "OSC3H", "CombPt", "Offset", "Color", "OSC3Pt"
   };
   for (int model = 0; model < static_cast<int>(EMXModel::totalCount); ++model) {
@@ -190,6 +192,105 @@ TEST_CASE("Triple VCO selects each oscillator waveform and detunes independently
       residual += std::fabs((changed[i] - baseline[i]) -
                             (otherChanged[i] - otherBaseline[i]));
     CHECK(residual < 0.01);
+  }
+}
+
+TEST_CASE("Bluetribe oscillator-pair labels use slash separators") {
+  for (EMXModel model : {EMXModel::dualOsc, EMXModel::ringMod, EMXModel::crossMod, EMXModel::tripleVco}) {
+    int count = 0;
+    const SelectionItem* waves = emxWaveOptions(static_cast<uint8_t>(model), &count);
+    REQUIRE(waves);
+    for (int i = 0; i < count; ++i) {
+      CHECK(std::strchr(waves[i].label, '/') != nullptr);
+      CHECK(std::strchr(waves[i].label, '+') == nullptr);
+    }
+  }
+}
+
+TEST_CASE("Bluetribe unison OSC1 pitch actually changes its oscillator") {
+  float centered[kRenderSamples], shifted[kRenderSamples];
+  const uint8_t model = static_cast<uint8_t>(EMXModel::unisonOsc);
+  renderModel(model, 2, 0x77 * 129, 0x80 * 129, centered);
+  renderModel(model, 2, 0x77 * 129, 0x8c * 129, shifted);
+  CHECK(signalDifference(centered, shifted) > 30.0);
+}
+
+TEST_CASE("Bluetribe chord voicing transposes the lowest oscillator") {
+  float output[kRenderSamples];
+  renderModel(static_cast<uint8_t>(EMXModel::chordOsc), 3, 0, 21845, output);
+  const auto magnitudeAt = [&](double frequency) {
+    double real = 0.0, imaginary = 0.0;
+    for (size_t i = 0; i < kRenderSamples; ++i) {
+      const double phase = 6.283185307179586 * frequency * i / 48000.0;
+      real += output[i] * std::cos(phase);
+      imaginary += output[i] * std::sin(phase);
+    }
+    return std::sqrt(real * real + imaginary * imaginary);
+  };
+  CHECK(magnitudeAt(329.6276) > 8.0 * magnitudeAt(261.6256));
+}
+
+TEST_CASE("Bluetribe filtered unison retriggers and cuts without a step") {
+  for (int warmup : {1024, 1073, 1127, 1199}) {
+    EMXVoice voice;
+    voice.init(48000.0f);
+    REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::unisonOsc)));
+    REQUIRE(voice.setWave(2));
+    voice.setParameters(0x77 * 129, 0x8c * 129);
+    voice.setFilter(true, 2, 0, false, filterCutoffFromControl(0x9f), 0xa0 / 255.0f);
+    voice.setEnvelope(24.0f * 24.0f / 13005.0f, 0.0f, 1.0f, 20.0f * 20.0f / 13005.0f);
+    voice.setPitch(48.0f);
+    voice.noteOn();
+    float buffer[1200];
+    voice.render(buffer, warmup);
+    const float previous = buffer[warmup - 1];
+    voice.setPitch(73.0f);
+    voice.noteOn();
+    voice.render(buffer, 1);
+    CAPTURE(warmup);
+    CHECK(std::fabs(buffer[0] - previous) < 0.02f);
+
+    voice.render(buffer, 512);
+    const float beforeKill = buffer[511];
+    voice.kill();
+    CHECK(voice.active());
+    voice.render(buffer, 128);
+    CHECK(std::fabs(buffer[0] - beforeKill) < 0.02f);
+    CHECK(buffer[127] == doctest::Approx(0.0f));
+  }
+}
+
+TEST_CASE("Bluetribe retrigger during release or cut keeps the output continuous") {
+  for (float sampleRate : {32000.0f, 44100.0f, 48000.0f, 96000.0f}) {
+    for (bool cut : {false, true}) {
+      EMXVoice voice;
+      voice.init(sampleRate);
+      REQUIRE(voice.setModel(static_cast<uint8_t>(EMXModel::unisonOsc)));
+      REQUIRE(voice.setWave(2));
+      voice.setParameters(0x77 * 129, 0x8c * 129);
+      voice.setFilter(true, 2, 0, false, filterCutoffFromControl(0x9f), 0xa0 / 255.0f);
+      voice.setEnvelope(0.0f, 0.0f, 1.0f, 0.03f);
+      voice.setPitch(48.0f);
+      voice.noteOn();
+      float buffer[2048];
+      voice.render(buffer, 1024);
+      if (cut) {
+        voice.kill();
+        voice.kill();
+      } else {
+        voice.noteOff();
+      }
+      voice.render(buffer, 8);
+      const float previous = buffer[7];
+      voice.setPitch(73.0f);
+      voice.noteOn();
+      voice.render(buffer, 1);
+      CAPTURE(sampleRate);
+      CAPTURE(cut);
+      CHECK(std::fabs(buffer[0] - previous) < 0.02f);
+      voice.render(buffer, 2048);
+      CHECK(voice.active());
+    }
   }
 }
 
