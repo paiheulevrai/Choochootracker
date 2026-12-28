@@ -21,6 +21,7 @@ extern const int sinteredCategoryCount;
 
 bool modelCatalogsValid();
 const char* modelCatalogName(InstrumentType type, int value);
+const char* emxDisplayName(uint8_t model);
 const SelectionItem* emxWaveOptions(uint8_t model, int* count);
 const char* emxEdit1Name(uint8_t model);
 const char* emxEdit2Name(uint8_t model);

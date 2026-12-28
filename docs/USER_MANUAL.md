@@ -1205,11 +1205,10 @@ Global Braids settings are available in the app settings:
 ### Bluetribe
 
 **Bluetribe** is a lightweight, clean-room synth inspired by the Korg EMX-1 oscillator
-section. Select one of its 13 EMX-inspired models or the Volca Bass-inspired
-triple VCO from the categorized
-**Model** picker. The two macros provide model-specific timbral controls inspired
-by the EMX EDIT 1 / EDIT 2 controls; their mappings are approximations, not a
-component-accurate transcription.
+section. Select one of its 13 EMX-inspired models or the three-oscillator VCO
+from the categorized **Model** picker. The two macros provide model-specific
+timbral controls inspired by the EMX EDIT 1 / EDIT 2 controls. Their mappings
+are approximations, not a component-accurate transcription.
 
 | Model | WAVE choices | EDIT 1 | EDIT 2 |
 |---|---|---|---|
@@ -1230,9 +1229,10 @@ component-accurate transcription.
 
 WAVE is a separate selector when the model offers choices. The tracker stores
 EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
-the selected model. In `TRIPLE VCO`, oscillator 1 follows the note pitch;
-oscillators 2 and 3 have independent pitch offsets, centered at neutral.
-This model is an approximation, not an emulation of the Volca Bass.
+the selected model. `TRIPLE VCO` WAVE labels use `S` for saw and `Q` for square,
+in OSC1-to-OSC3 order. Oscillator 1 follows the note pitch; oscillators 2 and 3
+have independent pitch offsets, centered at neutral.
+This model is an approximation, not a hardware emulation.
 
 PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
 standard multimode filter and ADSR envelope; the engine does not include the

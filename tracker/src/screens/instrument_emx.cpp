@@ -79,7 +79,7 @@ static void drawCursor(int col, int row) {
   InstrumentEMX* emx = &chipnomadState->project.instruments[cInstrument].chip.emx;
   if (instrumentCommonDrawVoicePostCursor(col, row)) return;
   if (row == 3)
-    gfxCursor(kColumnValueX[0], 6, 3 + strlen(modelCatalogName(InstrumentType::EMX, emx->model)));
+    gfxCursor(kColumnValueX[0], 6, 3 + strlen(emxDisplayName(emx->model)));
   else if (row == 4) {
     const SelectionItem* options = emxWaveOptions(emx->model, NULL);
     gfxCursor(kColumnValueX[0], 7,
@@ -108,9 +108,10 @@ static void drawField(int col, int row, CellState state) {
   if (row == 3) {
     gfxPrintf(x, 6, "%02d", emx->model);
     gfxSetFgColor(fieldNameColor(state));
-    gfxPrint(x + 3, 6, modelCatalogName(InstrumentType::EMX, emx->model));
+    gfxPrint(x + 3, 6, emxDisplayName(emx->model));
   } else if (row == 4 && !col) {
     const SelectionItem* options = emxWaveOptions(emx->model, NULL);
+    gfxClearRect(x, 7, kColumnValueX[1] - x, 1);
     if (options) gfxPrint(x, 7, options[emx->wave].label);
     else gfxPrint(x, 7, "NONE");
   } else if (row == 5 && !col) {

@@ -112,10 +112,10 @@ static const SelectionItem emxWaveFormWaves[] = {
   LEAF("Saw", 0), LEAF("Pulse", 1), LEAF("Tri", 2), LEAF("Sin", 3)
 };
 static const SelectionItem emxDualWaves[] = {
-  LEAF("Saw + Saw", 0), LEAF("Saw + Squ", 1), LEAF("Saw + Tri", 2), LEAF("Saw + Sin", 3), LEAF("Saw + Noise", 4),
-  LEAF("Squ + Saw", 5), LEAF("Squ + Squ", 6), LEAF("Squ + Tri", 7), LEAF("Squ + Sin", 8), LEAF("Squ + Noise", 9),
-  LEAF("Tri + Saw", 10), LEAF("Tri + Squ", 11), LEAF("Tri + Tri", 12), LEAF("Tri + Sin", 13), LEAF("Tri + Noise", 14),
-  LEAF("Sin + Saw", 15), LEAF("Sin + Squ", 16), LEAF("Sin + Tri", 17), LEAF("Sin + Sin", 18), LEAF("Sin + Noise", 19)
+  LEAF("Saw+Saw", 0), LEAF("Saw+Squ", 1), LEAF("Saw+Tri", 2), LEAF("Saw+Sin", 3), LEAF("Saw+Noise", 4),
+  LEAF("Squ+Saw", 5), LEAF("Squ+Squ", 6), LEAF("Squ+Tri", 7), LEAF("Squ+Sin", 8), LEAF("Squ+Noise", 9),
+  LEAF("Tri+Saw", 10), LEAF("Tri+Squ", 11), LEAF("Tri+Tri", 12), LEAF("Tri+Sin", 13), LEAF("Tri+Noise", 14),
+  LEAF("Sin+Saw", 15), LEAF("Sin+Squ", 16), LEAF("Sin+Tri", 17), LEAF("Sin+Sin", 18), LEAF("Sin+Noise", 19)
 };
 static const SelectionItem emxBasicWaves[] = {
   LEAF("Saw", 0), LEAF("Square", 1), LEAF("Tri", 2), LEAF("Sin", 3)
@@ -133,10 +133,10 @@ static const SelectionItem emxCombWaves[] = {
   LEAF("Saw", 0), LEAF("Squ", 1), LEAF("Tri", 2), LEAF("Sin", 3), LEAF("Noise", 4)
 };
 static const SelectionItem emxTripleVcoWaves[] = {
-  LEAF("Saw Saw Saw", 0), LEAF("Saw Saw Squ", 1),
-  LEAF("Saw Squ Saw", 2), LEAF("Saw Squ Squ", 3),
-  LEAF("Squ Saw Saw", 4), LEAF("Squ Saw Squ", 5),
-  LEAF("Squ Squ Saw", 6), LEAF("Squ Squ Squ", 7)
+  LEAF("S+S+S", 0), LEAF("S+S+Q", 1),
+  LEAF("S+Q+S", 2), LEAF("S+Q+Q", 3),
+  LEAF("Q+S+S", 4), LEAF("Q+S+Q", 5),
+  LEAF("Q+Q+S", 6), LEAF("Q+Q+Q", 7)
 };
 
 const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
@@ -188,20 +188,28 @@ const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
 
 const char* emxEdit1Name(uint8_t model) {
   static const char* names[] = {
-    "WaveForm", "OSCBlnce", "ChordNam", "Detune", "ModDepth", "WaveForm",
-    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate",
-    "OSC2Ptch"
+    "Wave", "Balance", "Chord", "Detune", "Depth", "Wave",
+    "Depth", "Depth", "Shape", "OSC2H", "FBK", "Formant", "Rate",
+    "OSC2Pt"
   };
   return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 1";
 }
 
 const char* emxEdit2Name(uint8_t model) {
   static const char* names[] = {
-    "OSC2Ptch", "OSC2Ptch", "Voicing", "OSC1Ptch", "ModPitch", "ModPitch",
-    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color",
-    "OSC3Ptch"
+    "OSC2Pt", "OSC2Pt", "Voicing", "OSC1Pt", "ModPt", "ModPt",
+    "ModPt", "ModHarm", "OSC2Pt", "OSC3H", "CombPt", "Offset", "Color",
+    "OSC3Pt"
   };
   return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 2";
+}
+
+const char* emxDisplayName(uint8_t model) {
+  static const char* names[] = {
+    "WAVE", "DUAL", "CHORD", "UNISON", "RING", "SYNC", "CROSS",
+    "VPM", "SHAPE", "ADDIT", "COMB", "FORMNT", "NOISE", "3VCO"
+  };
+  return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "??????";
 }
 
 static const SelectionItem drumSynthBody[] = {

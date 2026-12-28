@@ -89,6 +89,7 @@ TEST_CASE("EMX model catalog covers every supported model") {
       for (int wave = 0; wave < waveCount; ++wave) {
         CHECK(waves[wave].value == wave);
         CHECK(waves[wave].label[0] != '\0');
+        CHECK(std::strlen(waves[wave].label) <= 9);
       }
     } else {
       CHECK(waves == nullptr);
@@ -98,17 +99,20 @@ TEST_CASE("EMX model catalog covers every supported model") {
 
 TEST_CASE("EMX control names match the manual's per-model EDIT roles") {
   static const char* edit1[] = {
-    "WaveForm", "OSCBlnce", "ChordNam", "Detune", "ModDepth", "WaveForm",
-    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate", "OSC2Ptch"
+    "Wave", "Balance", "Chord", "Detune", "Depth", "Wave",
+    "Depth", "Depth", "Shape", "OSC2H", "FBK", "Formant", "Rate", "OSC2Pt"
   };
   static const char* edit2[] = {
-    "OSC2Ptch", "OSC2Ptch", "Voicing", "OSC1Ptch", "ModPitch", "ModPitch",
-    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color", "OSC3Ptch"
+    "OSC2Pt", "OSC2Pt", "Voicing", "OSC1Pt", "ModPt", "ModPt",
+    "ModPt", "ModHarm", "OSC2Pt", "OSC3H", "CombPt", "Offset", "Color", "OSC3Pt"
   };
   for (int model = 0; model < static_cast<int>(EMXModel::totalCount); ++model) {
     CAPTURE(model);
     CHECK(std::strcmp(emxEdit1Name(static_cast<uint8_t>(model)), edit1[model]) == 0);
     CHECK(std::strcmp(emxEdit2Name(static_cast<uint8_t>(model)), edit2[model]) == 0);
+    CHECK(std::strlen(emxEdit1Name(static_cast<uint8_t>(model))) <= 7);
+    CHECK(std::strlen(emxEdit2Name(static_cast<uint8_t>(model))) <= 7);
+    CHECK(std::strlen(emxDisplayName(static_cast<uint8_t>(model))) <= 6);
   }
 }
 
