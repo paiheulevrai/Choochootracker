@@ -20,6 +20,7 @@ enum class EMXModel : uint8_t {
   combOsc,
   formantOsc,
   noiseOsc,
+  tripleVco,
   totalCount,
 };
 

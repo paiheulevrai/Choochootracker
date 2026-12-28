@@ -703,7 +703,7 @@ static const InstrumentDefinition instrumentDefinitions[] = {
   {"DigiSophie",InstrumentCategory::drums,InstrumentScreenKind::drumSynth,destDigiSophie,COUNT(destDigiSophie),fxDrumSynth,COUNT(fxDrumSynth),{10,modNameDigiSophie,initDigiSophieInstrument,freeDrumSynthInstrument,1,0}},
   {"Fatty",InstrumentCategory::synth,InstrumentScreenKind::bass808,destBass808,COUNT(destBass808),fxBass808,COUNT(fxBass808),{9,modNameBass808,initBass808Instrument,freeBass808Instrument,1,0}},
   {"CLAP",InstrumentCategory::synth,InstrumentScreenKind::clap,destClap,COUNT(destClap),fxClap,COUNT(fxClap),{2,modNameClap,initClapInstrument,freeClapInstrument,0,0}},
-  {"EMX",InstrumentCategory::synth,InstrumentScreenKind::emx,destEMX,COUNT(destEMX),fxEMX,COUNT(fxEMX),{7,modNameEMX,initEMXInstrument,freeEMXInstrument,1,0}},
+  {"Bluetribe",InstrumentCategory::synth,InstrumentScreenKind::emx,destEMX,COUNT(destEMX),fxEMX,COUNT(fxEMX),{7,modNameEMX,initEMXInstrument,freeEMXInstrument,1,0}},
 };
 #undef COUNT
 

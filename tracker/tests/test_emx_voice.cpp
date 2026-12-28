@@ -77,7 +77,7 @@ TEST_CASE("EMX models and both edit macros have model-specific audible effects")
 
 TEST_CASE("EMX model catalog covers every supported model") {
   CHECK(modelCatalogsValid());
-  static const int expectedWaveCounts[] = {4, 20, 4, 16, 20, 4, 20, 4, 2, 4, 5, 0, 0};
+  static const int expectedWaveCounts[] = {4, 20, 4, 16, 20, 4, 20, 4, 2, 4, 5, 0, 0, 8};
   for (int model = 0; model < static_cast<int>(EMXModel::totalCount); ++model) {
     CHECK(std::strcmp(modelCatalogName(InstrumentType::EMX, model), "UNKNOWN") != 0);
     int waveCount = -1;
@@ -99,11 +99,11 @@ TEST_CASE("EMX model catalog covers every supported model") {
 TEST_CASE("EMX control names match the manual's per-model EDIT roles") {
   static const char* edit1[] = {
     "WaveForm", "OSCBlnce", "ChordNam", "Detune", "ModDepth", "WaveForm",
-    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate"
+    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate", "OSC2Ptch"
   };
   static const char* edit2[] = {
     "OSC2Ptch", "OSC2Ptch", "Voicing", "OSC1Ptch", "ModPitch", "ModPitch",
-    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color"
+    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color", "OSC3Ptch"
   };
   for (int model = 0; model < static_cast<int>(EMXModel::totalCount); ++model) {
     CAPTURE(model);
@@ -161,6 +161,32 @@ TEST_CASE("EMX waveform type and balance controls preserve documented endpoints"
   renderModel(static_cast<uint8_t>(EMXModel::combOsc), 0, 32767, 0, first);
   renderModel(static_cast<uint8_t>(EMXModel::combOsc), 0, 32767, 32767, second);
   CHECK(signalDifference(first, second) > 0.1);
+}
+
+TEST_CASE("Triple VCO selects each oscillator waveform and detunes independently") {
+  const uint8_t model = static_cast<uint8_t>(EMXModel::tripleVco);
+  float baseline[kRenderSamples], changed[kRenderSamples];
+  float otherBaseline[kRenderSamples], otherChanged[kRenderSamples];
+
+  renderModel(model, 0, 0, 32767, baseline);
+  for (uint8_t bit : {uint8_t(1), uint8_t(2), uint8_t(4)}) {
+    renderModel(model, bit, 0, 32767, changed);
+    CHECK(signalDifference(baseline, changed) > 0.1);
+  }
+
+  // Changing OSC2's pitch must not change OSC3's contribution, and vice versa.
+  for (int osc = 0; osc < 2; ++osc) {
+    renderModel(model, 1, 0, 0, baseline);
+    renderModel(model, 1, osc == 0 ? 32767 : 0, osc == 1 ? 32767 : 0, changed);
+    renderModel(model, 1, osc == 0 ? 0 : 32767, osc == 1 ? 0 : 32767, otherBaseline);
+    renderModel(model, 1, 32767, 32767, otherChanged);
+    CHECK(signalDifference(baseline, changed) > 0.1);
+    double residual = 0.0;
+    for (size_t i = 0; i < kRenderSamples; ++i)
+      residual += std::fabs((changed[i] - baseline[i]) -
+                            (otherChanged[i] - otherBaseline[i]));
+    CHECK(residual < 0.01);
+  }
 }
 
 TEST_CASE("EMX voice rejects unsupported models and closes after release") {

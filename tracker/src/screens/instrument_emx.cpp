@@ -40,7 +40,7 @@ static void cancelModelSelection() { screenSetup(&screenInstrument, cInstrument)
 
 static void openModelSelection() {
   InstrumentEMX* emx = &chipnomadState->project.instruments[cInstrument].chip.emx;
-  selectionPopupSetup("EMX MODEL", emxCategories, emxCategoryCount,
+  selectionPopupSetup("BLUETRIBE MODEL", emxCategories, emxCategoryCount,
     emx->model, selectModel, cancelModelSelection);
   screenSetup(&screenSelectionPopup, 0);
 }
@@ -50,7 +50,7 @@ static void openWaveSelection() {
   int count = 0;
   const SelectionItem* options = emxWaveOptions(emx->model, &count);
   if (!count) return;
-  selectionPopupSetup("EMX WAVE", options, count, emx->wave, selectWave,
+  selectionPopupSetup("BLUETRIBE WAVE", options, count, emx->wave, selectWave,
     cancelModelSelection);
   screenSetup(&screenSelectionPopup, 0);
 }

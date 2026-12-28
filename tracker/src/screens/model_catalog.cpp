@@ -90,7 +90,8 @@ const int braidsCategoryCount = sizeof(braidsCategories) / sizeof(braidsCategori
 
 static const SelectionItem emxOscillators[] = {
   LEAF("WAVE FORM", (int)EMXModel::waveForm), LEAF("DUAL OSC", (int)EMXModel::dualOsc),
-  LEAF("CHORD OSC", (int)EMXModel::chordOsc), LEAF("UNISON OSC", (int)EMXModel::unisonOsc)
+  LEAF("CHORD OSC", (int)EMXModel::chordOsc), LEAF("UNISON OSC", (int)EMXModel::unisonOsc),
+  LEAF("TRIPLE VCO", (int)EMXModel::tripleVco)
 };
 static const SelectionItem emxModulation[] = {
   LEAF("RING MOD", (int)EMXModel::ringMod), LEAF("OSC SYNC", (int)EMXModel::oscSync),
@@ -131,6 +132,12 @@ static const SelectionItem emxShapingWaves[] = {
 static const SelectionItem emxCombWaves[] = {
   LEAF("Saw", 0), LEAF("Squ", 1), LEAF("Tri", 2), LEAF("Sin", 3), LEAF("Noise", 4)
 };
+static const SelectionItem emxTripleVcoWaves[] = {
+  LEAF("Saw Saw Saw", 0), LEAF("Saw Saw Squ", 1),
+  LEAF("Saw Squ Saw", 2), LEAF("Saw Squ Squ", 3),
+  LEAF("Squ Saw Saw", 4), LEAF("Squ Saw Squ", 5),
+  LEAF("Squ Squ Saw", 6), LEAF("Squ Squ Squ", 7)
+};
 
 const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
   const SelectionItem* options = NULL;
@@ -166,6 +173,10 @@ const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
       options = emxCombWaves;
       optionCount = 5;
       break;
+    case EMXModel::tripleVco:
+      options = emxTripleVcoWaves;
+      optionCount = 8;
+      break;
     case EMXModel::formantOsc:
     case EMXModel::noiseOsc:
     case EMXModel::totalCount:
@@ -178,7 +189,8 @@ const SelectionItem* emxWaveOptions(uint8_t model, int* count) {
 const char* emxEdit1Name(uint8_t model) {
   static const char* names[] = {
     "WaveForm", "OSCBlnce", "ChordNam", "Detune", "ModDepth", "WaveForm",
-    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate"
+    "ModDepth", "ModDepth", "WavShape", "OSC2Harm", "Feedback", "Formant", "Rate",
+    "OSC2Ptch"
   };
   return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 1";
 }
@@ -186,7 +198,8 @@ const char* emxEdit1Name(uint8_t model) {
 const char* emxEdit2Name(uint8_t model) {
   static const char* names[] = {
     "OSC2Ptch", "OSC2Ptch", "Voicing", "OSC1Ptch", "ModPitch", "ModPitch",
-    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color"
+    "ModPitch", "ModHarm", "OSC2Ptch", "OSC3Harm", "CombPtch", "Offset", "Color",
+    "OSC3Ptch"
   };
   return model < static_cast<uint8_t>(EMXModel::totalCount) ? names[model] : "EDIT 2";
 }

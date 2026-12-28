@@ -101,7 +101,7 @@ FXGroup fxGroups[] = {
   {"DigiSophie FX", NULL, 0, 8, InstrumentType::DigiSophie},
   {"Bass808 FX", NULL, 0, 8, InstrumentType::Bass808},
   {"CLAP FX", NULL, 0, 8, InstrumentType::Clap},
-  {"EMX FX", NULL, 0, 8, InstrumentType::EMX},
+  {"Bluetribe FX", NULL, 0, 8, InstrumentType::EMX},
 };
 int fxGroupCount = sizeof(fxGroups) / sizeof(FXGroup);
 

@@ -1202,10 +1202,11 @@ Global Braids settings are available in the app settings:
 - **DRFT**: adds oscillator pitch instability
 - **SIGN**: reproduces the original Braids waveform-imperfection algorithm
 
-### EMX
+### Bluetribe
 
-**EMX** is a lightweight, clean-room synth inspired by the Korg EMX-1 oscillator
-section. Select one of its 13 modeled oscillator types from the categorized
+**Bluetribe** is a lightweight, clean-room synth inspired by the Korg EMX-1 oscillator
+section. Select one of its 13 EMX-inspired models or the Volca Bass-inspired
+triple VCO from the categorized
 **Model** picker. The two macros provide model-specific timbral controls inspired
 by the EMX EDIT 1 / EDIT 2 controls; their mappings are approximations, not a
 component-accurate transcription.
@@ -1225,12 +1226,15 @@ component-accurate transcription.
 | `COMB OSC` | Saw, square, triangle, sine, noise | Feedback | Comb pitch, 0-4 octaves |
 | `FORMANT OSC` | None | Formant width | Formant offset, ±2 octaves |
 | `NOISE OSC` | None | Noise rate | LPF/HPF color |
+| `TRIPLE VCO` | Saw or square for each of three oscillators (eight combinations) | Oscillator 2 pitch, ±2 octaves | Oscillator 3 pitch, ±2 octaves |
 
 WAVE is a separate selector when the model offers choices. The tracker stores
 EDIT 1/EDIT 2 as normalized controls; their labels and sound roles change with
-the selected model.
+the selected model. In `TRIPLE VCO`, oscillator 1 follows the note pitch;
+oscillators 2 and 3 have independent pitch offsets, centered at neutral.
+This model is an approximation, not an emulation of the Volca Bass.
 
-PCM oscillator types and Audio In are not included. EMX uses ChooChooTracker's
+PCM oscillator types and Audio In are not included. Bluetribe uses ChooChooTracker's
 standard multimode filter and ADSR envelope; the engine does not include the
 groovebox sequencer or its effects and is not a cycle-accurate hardware
 emulation.

@@ -83,7 +83,7 @@ const char* instrumentTypeName(InstrumentType type) {
     case InstrumentType::Braids:
       return "Braids";
     case InstrumentType::EMX:
-      return "EMX";
+      return "Bluetribe";
     case InstrumentType::SoundFont: return "SOUNDFONT";
     case InstrumentType::Sample:
       return "Sampler";

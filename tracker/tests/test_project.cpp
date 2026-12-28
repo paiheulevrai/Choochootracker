@@ -136,6 +136,8 @@ TEST_CASE("EMX instrument settings and lane FX survive save and load") {
   std::strcpy(saved.pitchTable.name, "EMX test");
   Instrument* emx = &saved.instruments[0];
   REQUIRE(getInstrumentFunctions(InstrumentType::EMX).init(emx) == 0);
+  CHECK(std::strcmp(getInstrumentDefinition(InstrumentType::EMX)->uiName, "Bluetribe") == 0);
+  CHECK(std::strcmp(instrumentTypeName(InstrumentType::EMX), "Bluetribe") == 0);
   saved.phrases[0].rows[0].note = 48;
   saved.phrases[0].rows[0].instrument = 0;
   emx->chip.emx.model = static_cast<uint8_t>(EMXModel::dualOsc);
@@ -159,6 +161,14 @@ TEST_CASE("EMX instrument settings and lane FX survive save and load") {
   CHECK(result.release == 77);
   CHECK(loaded.phrases[0].rows[0].fx[0].command == fxEMW);
   CHECK(loaded.phrases[0].rows[0].fx[0].value == 0x7f);
+  emx->chip.emx.model = static_cast<uint8_t>(EMXModel::tripleVco);
+  emx->chip.emx.wave = 7;
+  REQUIRE(projectSave(&saved, path) == 0);
+  REQUIRE(projectLoad(&loaded, path) == 0);
+  CHECK(loaded.instruments[0].chip.emx.model == static_cast<uint8_t>(EMXModel::tripleVco));
+  CHECK(loaded.instruments[0].chip.emx.wave == 7);
+  CHECK(loaded.instruments[0].chip.emx.edit1 == 12345);
+  CHECK(loaded.instruments[0].chip.emx.edit2 == 23456);
   std::remove(path);
 }
 

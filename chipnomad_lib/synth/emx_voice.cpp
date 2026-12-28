@@ -58,6 +58,7 @@ uint8_t emxWaveCount(uint8_t model) {
     case EMXModel::unisonOsc: return 16;
     case EMXModel::waveShaping: return 2;
     case EMXModel::combOsc: return 5;
+    case EMXModel::tripleVco: return 8;
     case EMXModel::formantOsc:
     case EMXModel::noiseOsc:
     case EMXModel::totalCount: return 0;
@@ -361,6 +362,16 @@ float EMXVoice::nextSample(float frequency) {
       const float lowPass = noiseLow_;
       const float highPass = noiseLow_ - noiseHigh_;
       sample = lowPass * (1.0f - color) + highPass * color;
+      break;
+    }
+    case EMXModel::tripleVco: {
+      const float inc2 = fminf(0.45f, baseInc * pitchRatio(signedMacroValue(edit1_) * (24.0f / 63.0f)));
+      const float inc3 = fminf(0.45f, baseInc * pitchRatio(signedMacroValue(edit2_) * (24.0f / 63.0f)));
+      sample = (oscillator(phase_[0], (wave_ >> 2) & 1, 0.5f, baseInc) +
+                oscillator(phase_[1], (wave_ >> 1) & 1, 0.5f, inc2) +
+                oscillator(phase_[2], wave_ & 1, 0.5f, inc3)) / 3.0f;
+      phase_[1] = wrapPhase(phase_[1] + inc2);
+      phase_[2] = wrapPhase(phase_[2] + inc3);
       break;
     }
     case EMXModel::totalCount:
