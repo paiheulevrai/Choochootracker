@@ -34,7 +34,9 @@ PatternCopyResult patternCopyIndependent(Project* p, int srcIdx, int dstIdx, int
     int i = 0;
     while (i < count && source[i] != bar.phrase) ++i;
     if (i < count) continue;
-    int fresh = track >= 0 ? allocateTrackSlot(freeSlots, PROJECT_MAX_PHRASES, track) : 0;
+    int fresh = track >= 0
+      ? findNextFreeSlot(freeSlots, PROJECT_MAX_PHRASES, bar.phrase + 1)
+      : 0;
     if (track < 0)
       while (fresh < PROJECT_MAX_PHRASES && (used[fresh] || !phraseIsEmpty(p, fresh))) ++fresh;
     if (fresh < 0 || fresh == PROJECT_MAX_PHRASES) return PatternCopyResult::noFreePhrase;
@@ -99,7 +101,7 @@ static int deepClonePattern(Project* p, int patternIdx, int track) {
       if (usedPhrases[i] == ph) { found = i; break; }
     }
     if (found == -1) {
-      int newPhraseIdx = allocateTrackSlot(freeSlots, PROJECT_MAX_PHRASES, track);
+      int newPhraseIdx = findNextFreeSlot(freeSlots, PROJECT_MAX_PHRASES, ph + 1);
       if (newPhraseIdx < 0) return 0;
       destinations[distinctCount] = (uint16_t)newPhraseIdx;
       usedPhrases[distinctCount] = ph;
@@ -130,8 +132,8 @@ static int deepClonePattern(Project* p, int patternIdx, int track) {
 // ── ViewMode-aware clone wrappers ────────────────────────────────────────────
 
 int viewModeCloneToNext(Project* p, int srcIdx, int track) {
-  int dst = p->viewMode == ViewMode::simplified ? findEmptyPatternForTrack(p, track) :
-    findEmptyChainForTrack(p, track);
+  int dst = p->viewMode == ViewMode::simplified ? findEmptyPatternAfter(p, srcIdx + 1) :
+    findEmptyChainAfter(p, srcIdx + 1);
   return dst != EMPTY_VALUE_16 && viewModeCloneTo(p, srcIdx, dst) ? dst : EMPTY_VALUE_16;
 }
 

@@ -109,7 +109,7 @@ TEST_CASE_FIXTURE(MinimapFixture, "toggle preserves selection and chain navigati
   CHECK(appSettings.chainMinimap == 1);
 }
 
-TEST_CASE_FIXTURE(MinimapFixture, "double tap searches after the current phrase while cloning uses the track bank") {
+TEST_CASE_FIXTURE(MinimapFixture, "double tap and shallow clone both search after the source phrase") {
   songTrack = 1;
   auto& p = state->project;
   p.chains[1].rows[0].phrase = 3;
@@ -121,8 +121,8 @@ TEST_CASE_FIXTURE(MinimapFixture, "double tap searches after the current phrase 
   CHECK(p.chains[1].rows[0].phrase == 4);
   p.phrases[4].rows[0].note = 60;
   REQUIRE(mockScreenData->onEdit(0, 0, CellEditAction::shallowClone));
-  CHECK(p.chains[1].rows[0].phrase == 0x20);
-  CHECK(p.phrases[0x20].rows[0].note == 60);
+  CHECK(p.chains[1].rows[0].phrase == 5);
+  CHECK(p.phrases[5].rows[0].note == 60);
 }
 
 TEST_CASE_FIXTURE(MinimapFixture, "double tap skips referenced and nonempty phrases without wrapping") {

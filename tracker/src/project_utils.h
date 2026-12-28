@@ -26,9 +26,11 @@ uint8_t instrumentFirstNote(Project* p, uint8_t instrument);
 void instrumentSwap(Project* p, uint8_t inst1, uint8_t inst2);
 // Find empty slots
 int findEmptyChain(Project* p, int start);
+int findEmptyChainAfter(Project* p, int start);
 int findEmptyPhrase(Project* p, int start);
 int findEmptyInstrument(Project* p, int start);
 int allocateTrackSlot(bool* freeSlots, int size, int track);
+int findNextFreeSlot(bool* freeSlots, int size, int start);
 bool chainSlotIsPristine(Project* p, int chain);
 void collectFreePhraseSlots(Project* p, bool* freeSlots);
 int findEmptyChainForTrack(Project* p, int track);

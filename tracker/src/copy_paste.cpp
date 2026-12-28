@@ -537,7 +537,8 @@ int deepCloneChain(int chainIdx, int track) {
     if (found == -1) {
       // New phrase, find empty slot
       int newPhraseIdx = -1;
-      if (track >= 0) newPhraseIdx = allocateTrackSlot(freeSlots, PROJECT_MAX_PHRASES, track);
+      if (track >= 0)
+        newPhraseIdx = findNextFreeSlot(freeSlots, PROJECT_MAX_PHRASES, phraseIdx + 1);
       else for (int i = 0; i < PROJECT_MAX_PHRASES; ++i)
         if (freeSlots[i]) { freeSlots[i] = false; newPhraseIdx = i; break; }
       if (newPhraseIdx < 0) return 0;

@@ -254,7 +254,7 @@ static int editCell(int col, int row, enum CellEditAction action) {
     } else if (action == CellEditAction::shallowClone || action == CellEditAction::deepClone) {
       uint16_t current = chipnomadState->project.chains[chain].rows[row].phrase;
       if (current != EMPTY_VALUE_16) {
-        int cloned = findEmptyPhraseForTrack(&chipnomadState->project, *pSongTrack);
+        int cloned = findEmptyPhrase(&chipnomadState->project, current + 1);
         if (cloned != EMPTY_VALUE_16 && !clonePhrase(current, cloned)) cloned = EMPTY_VALUE_16;
         if (cloned != EMPTY_VALUE_16) {
           chipnomadState->project.chains[chain].rows[row].phrase = cloned;

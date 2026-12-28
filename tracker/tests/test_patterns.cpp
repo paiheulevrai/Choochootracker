@@ -89,6 +89,12 @@ TEST_CASE_FIXTURE(PatternFixture, "pattern allocation skips referenced and retai
   CHECK(findEmptyPatternForTrack(project.get(), 0) == EMPTY_VALUE_16);
 }
 
+TEST_CASE_FIXTURE(PatternFixture, "classic chain clones increment from single digits") {
+  project->viewMode = ViewMode::classic;
+  CHECK(findEmptyChainAfter(project.get(), 2) == 2);
+  CHECK(findEmptyChainAfter(project.get(), 21) == 21);
+}
+
 TEST_CASE_FIXTURE(PatternFixture, "track banks skip retained chain and phrase references and fall back") {
   CHECK(findEmptyChainForTrack(project.get(), 0) == 0x10);
   CHECK(findEmptyChainForTrack(project.get(), 1) == 0x20);
@@ -120,18 +126,18 @@ TEST_CASE_FIXTURE(PatternFixture, "banked pattern operations reserve distinct ph
   source.bars[0].phrase = 7;
   source.bars[1].phrase = 8;
   REQUIRE(patternCopyIndependent(project.get(), 3, 0x20, 1) == PatternCopyResult::success);
-  CHECK(project->patterns[0x20].bars[0].phrase == 0x20);
-  CHECK(project->patterns[0x20].bars[1].phrase == 0x21);
+  CHECK(project->patterns[0x20].bars[0].phrase == 9);
+  CHECK(project->patterns[0x20].bars[1].phrase == 10);
   REQUIRE(patternMultiplyLengthByTwo(project.get(), 0x20, 1));
-  CHECK(project->patterns[0x20].bars[2].phrase == 0x22);
-  CHECK(project->patterns[0x20].bars[3].phrase == 0x23);
+  CHECK(project->patterns[0x20].bars[2].phrase == 0x20);
+  CHECK(project->patterns[0x20].bars[3].phrase == 0x21);
   for (auto& phrase : project->phrases) phrase.rows[0].note = 48;
   const Pattern before = project->patterns[0x20];
   CHECK_FALSE(patternMultiplyLengthByTwo(project.get(), 0x20, 1));
   CHECK(std::memcmp(&before, &project->patterns[0x20], sizeof(before)) == 0);
 }
 
-TEST_CASE_FIXTURE(PatternFixture, "banked deep pattern clone preserves sharing") {
+TEST_CASE_FIXTURE(PatternFixture, "source-relative deep pattern clone preserves sharing") {
   project->viewMode = ViewMode::simplified;
   auto& pattern = project->patterns[3];
   pattern.length = 3;
@@ -140,10 +146,10 @@ TEST_CASE_FIXTURE(PatternFixture, "banked deep pattern clone preserves sharing")
   pattern.bars[2].phrase = 5;
   project->phrases[5].rows[0].note = 60;
   REQUIRE(viewModeDeepClone(project.get(), 3, 1));
-  CHECK(pattern.bars[0].phrase == 0x20);
-  CHECK(pattern.bars[1].phrase == 0x21);
-  CHECK(pattern.bars[2].phrase == 0x20);
-  CHECK(project->phrases[0x20].rows[0].note == 60);
+  CHECK(pattern.bars[0].phrase == 7);
+  CHECK(pattern.bars[1].phrase == 8);
+  CHECK(pattern.bars[2].phrase == 7);
+  CHECK(project->phrases[7].rows[0].note == 60);
   CHECK(project->phrases[5].rows[0].note == 60);
 }
 

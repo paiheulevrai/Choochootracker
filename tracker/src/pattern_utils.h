@@ -101,6 +101,7 @@ int patternFindClosestEmptyPhrase(Project* p, int patternIdx);
 // Find the closest unallocated pattern index to `startIdx`, scanning outward.
 // Returns EMPTY_VALUE_16 if patterns are full.
 int findClosestEmptyPattern(Project* p, int startIdx);
+int findEmptyPatternAfter(Project* p, int startIdx);
 
 // Allocate a new pattern in the selected track's 16-ID bank when possible,
 // then try the opposite bank and finally any remaining pattern slot.

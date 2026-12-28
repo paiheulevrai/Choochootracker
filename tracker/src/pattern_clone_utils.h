@@ -21,7 +21,7 @@ extern "C" {
 // COMMON_SOURCES; beads_lifetime / measure / factory / chip_bench / chip_auditions
 // exclude copy_paste.cpp AND pattern_clone_utils.cpp together.
 
-// Clone the song cell (chain or pattern) into a free slot in the track bank.
+// Clone the song cell (chain or pattern) into the next free slot after its source.
 // Returns the new index, or EMPTY_VALUE_16 if no empty slot is available.
 int viewModeCloneToNext(Project* p, int srcIdx, int track);
 

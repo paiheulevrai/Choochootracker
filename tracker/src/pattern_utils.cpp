@@ -165,6 +165,16 @@ int findClosestEmptyPattern(Project* p, int startIdx) {
   return EMPTY_VALUE_16;
 }
 
+int findEmptyPatternAfter(Project* p, int startIdx) {
+  if (!p) return EMPTY_VALUE_16;
+  bool referenced[PROJECT_MAX_PATTERNS] = {};
+  collectSongPatterns(p, referenced);
+  if (startIdx < 0) startIdx = 0;
+  for (int pattern = startIdx; pattern < PROJECT_MAX_PATTERNS; ++pattern)
+    if (patternSlotAvailable(p, pattern, referenced)) return pattern;
+  return EMPTY_VALUE_16;
+}
+
 int findEmptyPatternForTrack(Project* p, int track) {
   if (!p || track < 0 || track >= PROJECT_MAX_TRACKS) return EMPTY_VALUE_16;
   bool referenced[PROJECT_MAX_PATTERNS] = {};

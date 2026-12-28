@@ -247,6 +247,17 @@ int allocateTrackSlot(bool* freeSlots, int size, int track) {
   return -1;
 }
 
+int findNextFreeSlot(bool* freeSlots, int size, int start) {
+  if (!freeSlots || size < 0 || start < 0) return -1;
+  if (start >= size) return -1;
+  for (int i = start; i < size; ++i)
+    if (freeSlots[i]) {
+      freeSlots[i] = false;
+      return i;
+    }
+  return -1;
+}
+
 bool chainSlotIsPristine(Project* p, int chain) {
   for (const auto& row : p->chains[chain].rows)
     if (row.phrase != EMPTY_VALUE_16 || row.transpose != 0) return false;
@@ -291,6 +302,21 @@ int findEmptyChain(Project* project, int start) {
     if (chainIsEmpty(project, i) && !chainIsUsedInSong(project, i)) {
       return editHistoryCapture(project, EditObject::chain, i) ? i : EMPTY_VALUE_16;
     }
+  }
+  return EMPTY_VALUE_16;
+}
+
+int findEmptyChainAfter(Project* project, int start) {
+  if (!project) return EMPTY_VALUE_16;
+  if (start < 0) start = 0;
+  for (int i = start; i < PROJECT_MAX_CHAINS; ++i) {
+    if (!chainSlotIsPristine(project, i)) continue;
+    if (project->chainToPatternMap[i] != EMPTY_VALUE_16) continue;
+    bool retained = false;
+    for (auto mapped : project->patternToChainMap)
+      if (mapped == i) retained = true;
+    if (retained || chainIsUsedInSong(project, i)) continue;
+    return editHistoryCapture(project, EditObject::chain, i) ? i : EMPTY_VALUE_16;
   }
   return EMPTY_VALUE_16;
 }

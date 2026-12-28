@@ -701,7 +701,7 @@ int main(int argc,char** argv){
       editHistoryClear();
       appChord(keyShift, keyOpt);
       appChord(keyShift, keyEdit);
-      const int expected = mode == 0 ? 0x20 : 8;
+      const int expected = 8;
       require(p.song[0][1] == expected, "clone uses the correct next available ID");
       require(mode == 2 ? p.patterns[expected].bars[0].phrase == 5 :
         p.chains[expected].rows[0].phrase == 5, "shallow clone preserves source content");
@@ -2592,7 +2592,7 @@ int main(int argc,char** argv){
     *pSongRow = 0; *pSongTrack = 1;
     editHistoryClear();
     screenSong.onInput(1, keyEdit, 2); screenSong.onInput(0, 0, 2); appDraw();
-    require(p.song[0][1] == 0x20, "Classic automatic chain uses track two bank");
+    require(p.song[0][1] == 4, "Classic automatic chain uses the next available ID");
     appChord(0, keyUndo);
     require(p.song[0][1] == 3, "undo restores the original Classic chain ID");
     chipnomadDestroy(chipnomadState); gfxCleanup(); SDL_Quit();
