@@ -95,7 +95,8 @@ void screensInitAll(void) {
   pSongTrack = &track;
   pChainRow = &chainRow;
 }
-void screenSetup(const AppScreen* screen, int) { currentScreen = screen; }
+int mockScreenSetupInput;
+void screenSetup(const AppScreen* screen, int input) { currentScreen = screen; mockScreenSetupInput = input; }
 void mainLoopSetTargetFps(int) {}
 int mainLoopGetTargetFps(void) { return 60; }
 int mainLoopGetFrameTimeUs(void) { return 0; }

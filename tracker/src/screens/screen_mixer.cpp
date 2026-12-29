@@ -399,6 +399,18 @@ static void setup(int input) {
   screen.rows = mixerRows();
   screen.cursorRow = std::min(screen.cursorRow, screen.rows - 1);
   screen.cursorCol = std::min(screen.cursorCol, columnCount(screen.cursorRow) - 1);
+  if (input >= screenMixerTrackInputBase &&
+      input < screenMixerTrackInputBase + PROJECT_MAX_TRACKS) {
+    const int track = input - screenMixerTrackInputBase;
+    if (appSettings.verticalMixer) {
+      screen.cursorRow = std::min(screen.cursorRow, 6);
+      screen.cursorCol = track;
+    } else {
+      screen.cursorRow = track;
+      screen.cursorCol = std::min(screen.cursorCol, columnCount(track) - 1);
+    }
+    screen.topRow = 0;
+  }
 }
 static void fullRedraw(void) { screenFullRedraw(&screen); }
 static void refreshEffectRows(void) { screen.rows = effectRows(); }

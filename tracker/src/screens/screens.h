@@ -141,6 +141,9 @@ extern const AppScreen screenMixerSettings;
 extern const AppScreen screenGraphicsSettings;
 extern const AppScreen screenBackgroundSettings;
 extern const AppScreen screenMixer;
+// Tagged inputs request a track without changing legacy setup callers.
+constexpr int screenMixerTrackInputBase = 0x10000;
+inline int screenMixerTrackInput(int track) { return screenMixerTrackInputBase + track; }
 void screenMixerCancelDoubleOpt(void);
 extern const AppScreen screenSelectionPopup;
 int screenMixerGetPage(void);

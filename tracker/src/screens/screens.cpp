@@ -19,6 +19,7 @@
 #include "screen_instrument.h"
 #include "screen_groovebox.h"
 #include "screen_compact.h"
+#include "screen_track_navigation.h"
 #include "audio_manager.h"
 #include "file_browser.h"
 
@@ -160,6 +161,7 @@ void screenApplyPending() {
     currentScreen->fullRedraw();
     if (currentScreen != &screenTitle && currentScreen != &screenGroovebox)
       drawScreenMap();
+    trackNavigationFinishSetup(currentScreen);
 
     pendingScreen = NULL;
   }
@@ -606,6 +608,7 @@ void screenClearMessage(void) {
 }
 
 void screensInitAll(void) {
+  trackNavigationReset();
   screenSong.init();
   screenGroovebox.init();
   screenChain.init();

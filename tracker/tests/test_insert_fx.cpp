@@ -2622,6 +2622,39 @@ TEST_CASE("Insert chains across live, voice and track contexts") {
   }
 }
 
+TEST_CASE("Track and master insert meters fill their reserved row") {
+  auto* previous = chipnomadState;
+  auto* previousScreen = currentScreen;
+  const bool previousMaster = screenInsertFXIsMaster();
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  *pSongTrack = 0;
+  for (bool master : {false, true}) {
+    if (master) screenInsertFXOpenMaster();
+    else screenInsertFXOpenTrack();
+    screenInsertFX.setup(-1);
+    screenInsertFX.fullRedraw();
+    mockScreenData->drawStatic();
+    gfxPrint(34, 1, "SIDE");
+    mockBitmapDraws.clear();
+    mockRecordBitmapDraws = true;
+    screenInsertFX.draw();
+    mockRecordBitmapDraws = false;
+    CHECK(std::count_if(mockBitmapDraws.begin(), mockBitmapDraws.end(),
+      [](const MockBitmapDraw& draw) {
+        return draw.col == 0 && draw.row == 1 && draw.width == 34 && draw.height == 1;
+      }) == 4);
+    CHECK(std::string(&mockGfxCells[1][34], 4) == "SIDE");
+    CHECK(std::string(&mockGfxCells[0][0], master ? 9 : 19) ==
+          (master ? "MASTER FX" : "TRACK 1 - INSERT FX"));
+  }
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  if (previousMaster) screenInsertFXOpenMaster();
+  else screenInsertFXOpenTrack();
+  currentScreen = previousScreen;
+}
+
 TEST_CASE("insert gate editor allows 32 steps only for AY patterns") {
   auto* previous = chipnomadState;
   auto* previousScreen = currentScreen;

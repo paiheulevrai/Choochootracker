@@ -10,6 +10,39 @@
 #undef screenMixerGetPage
 #undef screenMixer
 
+TEST_CASE("Mixer explicit track focus respects both orientations and legacy inputs") {
+  auto* previous = chipnomadState;
+  const int previousView = appSettings.verticalMixer;
+  chipnomadState = chipnomadCreate();
+  screensInitAll();
+  for (int vertical : {0, 1}) {
+    appSettings.verticalMixer = vertical;
+    testMasterMixer.setup(0);
+    testMasterMixer.fullRedraw();
+    auto* data = mockScreenData;
+    REQUIRE(data);
+    for (int track : {0, PROJECT_MAX_TRACKS - 1}) {
+      data->cursorRow = vertical ? 7 : PROJECT_MAX_TRACKS;
+      data->cursorCol = 1;
+      testMasterMixer.setup(screenMixerTrackInput(track));
+      CHECK((vertical ? data->cursorCol : data->cursorRow) == track);
+      CHECK(data->cursorRow < data->rows);
+      CHECK(data->cursorCol < data->getColumnCount(data->cursorRow));
+      CHECK(data->topRow == 0);
+    }
+    data->cursorRow = vertical ? 3 : 4;
+    data->cursorCol = vertical ? 5 : 2;
+    for (int legacy : {-1, 0, 1, PROJECT_MAX_TRACKS - 1}) {
+      testMasterMixer.setup(legacy);
+      CHECK(data->cursorRow == (vertical ? 3 : 4));
+      CHECK(data->cursorCol == (vertical ? 5 : 2));
+    }
+  }
+  chipnomadDestroy(chipnomadState);
+  chipnomadState = previous;
+  appSettings.verticalMixer = previousView;
+}
+
 TEST_CASE("Mixer master row has separate EQ and FX actions beside its meter") {
   auto* previous = chipnomadState;
   const auto* previousScreen = currentScreen;

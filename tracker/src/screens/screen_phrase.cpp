@@ -12,6 +12,7 @@
 #include "synth/sample_voice.h"
 #include "screen_groovebox.h"
 #include "screen_compact.h"
+#include "screen_track_navigation.h"
 #include "app.h"
 #include "field_style.h"
 #include <climits>
@@ -1683,14 +1684,7 @@ static int inputScreenNavigation(int keys, int tapCount) {
     if (table >= 0) {
       screenSetup(&screenTable, table | 0x1000);
     } else {
-      int instrument = 0;
-      for (int row = screen.cursorRow; row >= 0; row--) {
-        if (phraseRows[row].instrument != EMPTY_VALUE_8) {
-          instrument = phraseRows[row].instrument;
-          break;
-        }
-      }
-      screenSetup(&screenInstrument, instrument);
+      trackNavigationOpenInstrument(*pSongRow, *pChainRow, screen.cursorRow, *pSongTrack);
     }
     return 1;
   } else if (keys == (keyLeft | keyShift)) {
