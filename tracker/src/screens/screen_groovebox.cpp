@@ -1,4 +1,5 @@
 #include "screen_groovebox.h"
+#include "screen_track_navigation.h"
 #include "edit_history.h"
 #include "corelib_gfx.h"
 #include "project_utils.h"
@@ -717,10 +718,14 @@ static void selectTool(int value) {
       return;
     }
     int sourceBar = displayBar(track);
-    uint8_t instrument = sourceBar < 0 ? EMPTY_VALUE_8 :
-      lookupInstrument(&chipnomadState->project, scene, sourceBar, step, track);
-    undo.reset(); sceneCopied = false;
-    screenSetup(&screenInstrument, instrument == EMPTY_VALUE_8 ? 0 : instrument);
+    if (sourceBar < 0) {
+      screenMessage(MESSAGE_TIME_ERROR, "End of track");
+      return;
+    }
+    syncPosition();
+    if (trackNavigationOpenInstrument(scene, sourceBar, step, track)) {
+      undo.reset(); sceneCopied = false;
+    }
     return;
   }
   if (value == 101) { undo.reset(); sceneCopied = false; screenSetup(&screenMixer, track); return; }

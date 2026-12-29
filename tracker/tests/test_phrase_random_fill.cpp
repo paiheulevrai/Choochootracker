@@ -27,6 +27,7 @@ void screenClearOptPressed(void) { ++optClearCount; }
 namespace {
 struct RandomFillFixture {
   ChipNomadState* previous = chipnomadState;
+  const AppScreen* previousScreen = currentScreen;
   RandomFillFixture() {
     chipnomadState = chipnomadCreate();
     projectFree(&chipnomadState->project);
@@ -45,6 +46,7 @@ struct RandomFillFixture {
     editHistoryClear();
     chipnomadDestroy(chipnomadState);
     chipnomadState = previous;
+    currentScreen = previousScreen;
   }
   void select(int col, int first, int last) {
     screen.selectMode = 1;
@@ -53,6 +55,22 @@ struct RandomFillFixture {
     screen.cursorRow = last;
   }
 };
+}
+
+TEST_CASE_FIXTURE(RandomFillFixture, "Phrase navigation follows the previous bar instead of instrument zero") {
+  auto& p = chipnomadState->project;
+  *pSongTrack = 3;
+  *pChainRow = 1;
+  p.song[0][3] = 3;
+  p.chains[3].rows[0].phrase = 3;
+  p.chains[3].rows[1].phrase = 4;
+  p.phrases[3].rows[12].instrument = 27;
+  setup(0);
+  screen.cursorRow = 2;
+  screen.cursorCol = 0;
+  REQUIRE(inputScreenNavigation(keyShift | keyRight, 1));
+  CHECK(currentScreen == &screenInstrument);
+  CHECK(mockScreenSetupInput == 27);
 }
 
 TEST_CASE_FIXTURE(RandomFillFixture, "Double OPT opens compact view from every phrase grid column") {

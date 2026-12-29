@@ -317,7 +317,7 @@ static void draw(void) {
 
 static int inputScreenNavigation(int keys, int tapCount) {
   if (keys == (keyLeft | keyShift)) {
-    screenSetup(&screenMixer, 0);
+    screenSetup(&screenMixer, screenMixerTrackInput(screen.cursorCol));
     return 1;
   }
 
