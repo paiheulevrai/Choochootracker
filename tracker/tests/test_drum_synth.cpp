@@ -160,7 +160,7 @@ TEST_CASE("DrumSynth every macro changes every model") {
   }
 }
 
-TEST_CASE("Bogie Hat2 is unpitched and supports short and long one-shots") {
+TEST_CASE("Bogie Hat2 pitch follows the tracker and keeps its one-shot decay") {
   for (int rate : {22050, 44100, 48000, 96000}) {
     InstrumentDrumSynth instrument{};
     instrument.engine = DrumSynthEngine::hat2;
@@ -173,7 +173,7 @@ TEST_CASE("Bogie Hat2 is unpitched and supports short and long one-shots") {
     low.noteOn(); high.noteOn();
     std::vector<float> a(rate / 4), b(rate / 4);
     low.render(a.data(), a.size()); high.noteOff(); high.render(b.data(), b.size());
-    CHECK(a == b);
+    CHECK(a != b);
     CHECK_FALSE(low.active());
     double energy = 0;
     for (float sample : a) { CHECK(std::isfinite(sample)); energy += sample * sample; }
@@ -185,6 +185,111 @@ TEST_CASE("Bogie Hat2 is unpitched and supports short and long one-shots") {
     double tail = 0;
     for (size_t i = b.size() / 2; i < b.size(); ++i) tail += b[i] * b[i];
     CHECK(tail > 0.01);
+  }
+}
+
+TEST_CASE("Bogie Hat2 tone, pitch, shimmer and drive change the sound") {
+  const auto render = [](uint8_t tone, uint8_t shimmer, uint8_t drive, float pitch,
+                         uint8_t attack = 0, uint8_t metal = 0) {
+    InstrumentDrumSynth instrument{};
+    instrument.engine = DrumSynthEngine::hat2;
+    instrument.decay = 220; instrument.tone = tone; instrument.sweep = shimmer;
+    instrument.noise = attack; instrument.fm = metal; instrument.drive = drive;
+    DrumSynthVoice voice;
+    voice.init(48000);
+    voice.configure(&instrument, pitch, 1, 20000, 0);
+    voice.noteOn();
+    std::vector<float> output(4800);
+    voice.render(output.data(), output.size());
+    return output;
+  };
+  const auto roughness = [](const std::vector<float>& audio) {
+    double power = 0, differences = 0;
+    for (size_t i = 1; i < audio.size(); ++i) {
+      power += audio[i] * audio[i];
+      const float diff = audio[i] - audio[i - 1];
+      differences += diff * diff;
+    }
+    return differences / power;
+  };
+  const auto normalizedDifference = [](const std::vector<float>& a, const std::vector<float>& b) {
+    double aa = 0, bb = 0, ab = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+      aa += a[i] * a[i]; bb += b[i] * b[i]; ab += a[i] * b[i];
+    }
+    return 1.0 - ab * ab / (aa * bb);
+  };
+  const auto differencePower = [](const std::vector<float>& a, const std::vector<float>& b) {
+    double power = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+      const float diff = a[i] - b[i];
+      power += diff * diff;
+    }
+    return power;
+  };
+  const auto dark = render(0, 0, 0, 6000);
+  const auto bright = render(255, 0, 0, 6000);
+  CHECK(roughness(bright) > roughness(dark) * 1.5);
+  const auto low = render(128, 128, 0, 4800);
+  const auto high = render(128, 128, 0, 7200);
+  CHECK(roughness(high) > roughness(low) * 1.5);
+  const auto plain = render(192, 0, 0, 6000);
+  const auto shimmer = render(192, 255, 0, 6000);
+  const auto driven = render(192, 0, 255, 6000);
+  CHECK(normalizedDifference(plain, shimmer) > 0.01);
+  CHECK(normalizedDifference(plain, driven) > 0.01);
+  CHECK(normalizedDifference(render(0, 0, 0, 6000), render(0, 255, 0, 6000)) > 0.01);
+  CHECK(differencePower(plain, render(192, 0, 0, 6000, 255, 0)) >
+        4 * differencePower(plain, render(192, 0, 0, 6000, 128, 0)));
+  CHECK(differencePower(plain, render(192, 0, 0, 6000, 0, 255)) >
+        4 * differencePower(plain, render(192, 0, 0, 6000, 0, 128)));
+}
+
+TEST_CASE("Bogie Hat2 pitch modulation updates an active voice") {
+  InstrumentDrumSynth instrument{};
+  instrument.engine = DrumSynthEngine::hat2;
+  instrument.decay = 220; instrument.tone = instrument.sweep = instrument.noise = 128;
+  DrumSynthVoice fixed, modulated;
+  fixed.init(48000); modulated.init(48000);
+  fixed.configure(&instrument, 6000, 1, 20000, 0);
+  modulated.configure(&instrument, 6000, 1, 20000, 0);
+  fixed.noteOn(); modulated.noteOn();
+  std::vector<float> a(2048), b(2048);
+  fixed.render(a.data(), a.size()); modulated.render(b.data(), b.size());
+  REQUIRE(a == b);
+  modulated.configure(&instrument, 7200, 1, 20000, 0);
+  fixed.render(a.data(), a.size()); modulated.render(b.data(), b.size());
+  CHECK(a != b);
+  for (float sample : b) CHECK(std::isfinite(sample));
+}
+
+TEST_CASE("Bogie Hat2 controls keep useful output levels") {
+  const auto rms = [](DrumSynthEngine engine, uint8_t tone, uint8_t shimmer, uint8_t drive) {
+    InstrumentDrumSynth instrument{};
+    instrument.engine = engine;
+    instrument.decay = 180; instrument.tone = tone; instrument.sweep = shimmer;
+    instrument.noise = 128; instrument.fm = 32; instrument.drive = drive;
+    DrumSynthVoice voice;
+    voice.init(48000);
+    voice.configure(&instrument, 6000, 1, 20000, 0);
+    voice.noteOn();
+    float output[2400];
+    voice.render(output, 2400);
+    double power = 0;
+    for (float sample : output) power += sample * sample;
+    return std::sqrt(power / 2400);
+  };
+  const double reference = rms(DrumSynthEngine::noise, 128, 128, 32);
+  for (uint8_t tone : {uint8_t(0), uint8_t(128), uint8_t(255)}) {
+    for (uint8_t shimmer : {uint8_t(0), uint8_t(255)}) {
+      for (uint8_t drive : {uint8_t(0), uint8_t(128), uint8_t(255)}) {
+        const double level = rms(DrumSynthEngine::hat2, tone, shimmer, drive);
+        INFO("tone=", int(tone), " shimmer=", int(shimmer), " drive=", int(drive),
+          " level=", level, " reference=", reference);
+        CHECK(level > reference * 0.25);
+        CHECK(level < reference * 2.0);
+      }
+    }
   }
 }
 

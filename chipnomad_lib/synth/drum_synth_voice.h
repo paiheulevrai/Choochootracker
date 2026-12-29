@@ -45,6 +45,7 @@ class DrumSynthVoice {
   float hatLow_, hatHigh_, hatLowAlpha_, hatHighAlpha_;
   float hatX1_, hatX2_, hatY1_, hatY2_, hatB0_, hatA1_, hatA2_;
   float hatAttack_, hatBrightness_, hatAttackDecay_, hatBrightnessDecay_;
+  float hatNoiseLeft_, hatNoiseRight_, hatNoisePhase_, hatNoiseStep_;
 };
 
 #endif

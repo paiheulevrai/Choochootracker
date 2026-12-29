@@ -300,7 +300,7 @@ It follows the classic LSDj workflow and navigation system, with several sound d
 - Mutable Instruments Braids, Plaits and Plaits-Alt oscillators, with a multimode filter
 - PCM samples, single-cycle waveforms and wavetable oscillators, with a multimode filter
 - aChChid, a versatile acid synth based on Open303
-- Bogie, a native 12-model drum synthesiser with a multimode filter
+- Bogie, a native 13-model drum synthesiser with a multimode filter
 - MonkSynth, a vocal synthesiser with ten-voice unison and stereo delay
 - MME, a two-oscillator multi-modulation synthesiser with a multimode filter
 - Sintered, a native six-model experimental digital drum synthesiser
@@ -1269,7 +1269,7 @@ An `F` in the note volume column triggers an accent. Normal notes use a half-ste
 
 ### Bogie
 
-**Bogie** is a native one-shot drum synthesiser. Tracker notes set pitch and the tracker/instrument volume sets level; each trigger has its own internal decay, so it has no ADSR page. Its model picker groups the 12 models by sound: **Body / Tonal** (`Kick`, `Tom`, `FM`, `Clave`), **Noise / Snap** (`Snare`, `Clap`, `Noise`, `Shaker`) and **Metal / Bright** (`Hat`, `Rim`, `Cowbell`, `Cymbal`).
+**Bogie** is a native one-shot drum synthesiser. Tracker notes set pitch and the tracker/instrument volume sets level; each trigger has its own internal decay, so it has no ADSR page. Its model picker groups the 13 models by sound: **Body / Tonal** (`Kick`, `Tom`, `FM`, `Clave`), **Noise / Snap** (`Snare`, `Clap`, `Noise`, `Shaker`) and **Metal / Bright** (`Hat`, `Hat2`, `Rim`, `Cowbell`, `Cymbal`).
 
 Its six macros are **Decay**, **Tone**, **Sweep**, **Noise**, **FM** and **Drive**. Their labels adapt where useful (for example, Kick's Noise is `Click`, and Cowbell's FM is metallic cross-modulation). Every macro is active on every model, but its musical role changes with the model: Sweep can alter pitch, burst spacing or metallic spread; FM can add cross-modulation, a metallic layer or a ring-like overtone. The lower half of each range is intended for conventional drum sounds; the upper half deliberately opens wider timbral morphs and more synthetic results.
 
@@ -1278,6 +1278,10 @@ Its six macros are **Decay**, **Tone**, **Sweep**, **Noise**, **FM** and **Drive
 Each hand retriggers its own short exponential envelope. The last hand also starts a separate noise tail: **Decay** controls that tail without weakening or cutting off later hands, even at minimum Decay. **Spacing** ranges from approximately 4 to 30 ms (10 ms at the centre). **Tone** moves the noise band's centre from 650 to 2600 Hz; **Width** opens it from narrow/coloured to broad/atonal, with level compensation so narrow settings do not become faint. There is no pitched oscillator or resonant source, and tracker note pitch does not change this model's sound. Drive and the optional shared filter can further colour it; disable that filter for the unmodified noise clap.
 
 Existing Clap instruments remain loadable, but sound different: their former Noise byte now controls Width and their former FM/ToneMix byte controls Slaps. `DNO` and `DFM` retain their slots with these new meanings; the other Bogie models and DigiSophie are unchanged.
+
+**Hat2** is a noise-based hi-hat inspired by the crisp character of a 909, not a sample or an exact emulation. Tracker notes repitch its noise texture and filter bands, with C4 as the reference; this does not change Decay. The pitch response is limited at extreme notes and by the audio sample rate.
+
+Use short **Decay** for a closed hat and longer Decay for an open one. **Tone** moves from dark to bright; **Shimmer** adds a fading burst of high frequencies. **Attack** adds a short noise transient at the start, while **Metal** adds a resonant noise band. **Drive** adds saturation. The upper ranges of Shimmer, Attack and Metal reach more extreme sounds; lower settings are gentler. `DDC`, `DTO`, `DSW`, `DNO`, `DFM` and `DDR` control these parameters in order. Note-off does not shorten the one-shot, and a separate closed hat does not automatically choke an open hat.
 
 Every model can use the shared LP/BP/HP multimode filter, with Clean, Classic, Aggro, Acid, Roar or Snarl character, cutoff and resonance. Clean, Classic, Aggro and Acid expose `12`/`24 dB` slope; Roar and Snarl expose Color instead. Bogie supports all of its active macros plus Volume, Pitch, Cutoff and Resonance as modulation and motion-recording destinations. Use short Decay with Cowbell for sharp phonk attacks; increase FM for a harder, more metallic bell.
 
@@ -2167,7 +2171,7 @@ For these offset FX, the value is interpreted as a signed `8-bit` relative chang
 
 | FX | Value | Meaning |
 |---|---|---|
-| `DMD` | `00-0B` | Selects the Bogie model until the next trigger. |
+| `DMD` | `00-0C` | Selects the Bogie model until the next trigger (`0C` is Hat2). |
 | `DDC`, `DTO`, `DSW`, `DNO`, `DFM`, `DDR` | `00-FF` | Override Decay, Tone, Sweep, Noise, FM or Drive until the next trigger. All six macros are available on every model. |
 | `DCF` | `00-FF` | Filter cutoff, mapped logarithmically. |
 | `DRS` | `00-FF` | Filter resonance. |
