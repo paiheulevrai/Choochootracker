@@ -160,6 +160,81 @@ TEST_CASE("DrumSynth every macro changes every model") {
   }
 }
 
+TEST_CASE("Bogie Hat2 is unpitched and supports short and long one-shots") {
+  for (int rate : {22050, 44100, 48000, 96000}) {
+    InstrumentDrumSynth instrument{};
+    instrument.engine = DrumSynthEngine::hat2;
+    instrument.decay = 40; instrument.tone = instrument.sweep = instrument.noise = 128;
+    instrument.fm = 0;
+    DrumSynthVoice low, high;
+    low.init(rate); high.init(rate);
+    low.configure(&instrument, 3600, 1, 20000, 0);
+    high.configure(&instrument, 8400, 1, 20000, 0);
+    low.noteOn(); high.noteOn();
+    std::vector<float> a(rate / 4), b(rate / 4);
+    low.render(a.data(), a.size()); high.noteOff(); high.render(b.data(), b.size());
+    CHECK(a == b);
+    CHECK_FALSE(low.active());
+    double energy = 0;
+    for (float sample : a) { CHECK(std::isfinite(sample)); energy += sample * sample; }
+    CHECK(energy > 0.01);
+    instrument.decay = 220;
+    high.configure(&instrument, 6000, 1, 20000, 0);
+    high.noteOn(); high.render(b.data(), b.size());
+    CHECK(high.active());
+    double tail = 0;
+    for (size_t i = b.size() / 2; i < b.size(); ++i) tail += b[i] * b[i];
+    CHECK(tail > 0.01);
+  }
+}
+
+TEST_CASE("Bogie Hat2 CNI round trip preserves model and macros") {
+  Project saved, loaded;
+  fillFXNames();
+  projectInit(&saved); projectInit(&loaded);
+  getInstrumentFunctions(InstrumentType::DrumSynth).init(&saved.instruments[0]);
+  auto& d = saved.instruments[0].chip.drumSynth;
+  d.engine = DrumSynthEngine::hat2;
+  d.decay = 100; d.tone = 120; d.sweep = 140; d.noise = 160; d.fm = 180; d.drive = 20;
+  const char* path = "test_hat2.cni";
+  REQUIRE(instrumentSave(&saved, path, 0) == 0);
+  REQUIRE(instrumentLoad(&loaded, path, 0) == 0);
+  std::remove(path);
+  const auto& restored = loaded.instruments[0].chip.drumSynth;
+  CHECK(restored.engine == DrumSynthEngine::hat2);
+  CHECK(restored.decay == d.decay); CHECK(restored.tone == d.tone);
+  CHECK(restored.sweep == d.sweep); CHECK(restored.noise == d.noise);
+  CHECK(restored.fm == d.fm); CHECK(restored.drive == d.drive);
+}
+
+TEST_CASE("Bogie DMD selects Hat2 during playback") {
+  auto render = [](bool useFX) {
+    std::unique_ptr<ChipNomadState, decltype(&chipnomadDestroy)> state{chipnomadCreate(), chipnomadDestroy};
+    REQUIRE(state);
+    auto& p = state->project;
+    REQUIRE(projectLoad(&p, "packaging/common/projects/gm-midi-demo.cct") == 0);
+    p.tracksCount = 1; p.tickRate = 50; p.linearPitch = 1;
+    calculateLinearPitchTable12TET(&p);
+    for (auto& groove : p.grooves) for (auto& speed : groove.speed) speed = 50;
+    p.song[0][0] = 0; p.chains[0].rows[0].phrase = 0; p.chains[0].rows[0].transpose = 0;
+    phraseClear(&p.phrases[0]);
+    getInstrumentFunctions(InstrumentType::DrumSynth).init(&p.instruments[0]);
+    p.instruments[0].chip.drumSynth.engine = useFX ? DrumSynthEngine::hat : DrumSynthEngine::hat2;
+    auto& row = p.phrases[0].rows[0];
+    row.note = 45; row.instrument = 0; row.volume = PHRASE_VOLUME_MAX;
+    if (useFX) row.fx[0] = {fxDMD, (uint8_t)DrumSynthEngine::hat2};
+    chipnomadInitChips(state.get(), 48000, nullptr);
+    REQUIRE(chipnomadReserveRenderBuffers(state.get(), 480) == 0);
+    REQUIRE(chipnomadQueueProjectRefresh(state.get()));
+    REQUIRE(chipnomadQueuePlaybackStartSong(state.get(), 0, 0, 1));
+    std::vector<float> output(9600);
+    for (int i = 0; i < 10; ++i)
+      REQUIRE(chipnomadRender(state.get(), output.data() + i * 960, 480) == 480);
+    return output;
+  };
+  CHECK(render(false) == render(true));
+}
+
 TEST_CASE("DrumSynth CNI round trip preserves engine macros and filter") {
   Project saved, loaded;
   fillFXNames();

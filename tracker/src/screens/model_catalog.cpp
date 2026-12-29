@@ -219,7 +219,7 @@ static const SelectionItem drumSynthNoise[] = {
   LEAF("SNARE", 1), LEAF("CLAP", 3), LEAF("NOISE", 7), LEAF("SHAKER", 10)
 };
 static const SelectionItem drumSynthMetal[] = {
-  LEAF("HAT", 2), LEAF("RIM", 5), LEAF("COWBELL", 8), LEAF("CYMBAL", 9)
+  LEAF("HAT", 2), LEAF("HAT2", 12), LEAF("RIM", 5), LEAF("COWBELL", 8), LEAF("CYMBAL", 9)
 };
 const SelectionItem drumSynthCategories[] = {
   CATEGORY("BODY / TONAL", drumSynthBody), CATEGORY("NOISE / SNAP", drumSynthNoise),

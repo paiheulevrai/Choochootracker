@@ -1176,6 +1176,10 @@ const char* instrumentModDestinationNameForInstrument(const Instrument* instrume
         instrument->chip.drumSynth.engine == DrumSynthEngine::clap) {
       static const char* names[] = {"Decay", "Tone", "Spacing", "Width", "Slaps", "Drive"};
       return names[destination - 3];
+    } else if (instrument->type == InstrumentType::DrumSynth &&
+               instrument->chip.drumSynth.engine == DrumSynthEngine::hat2) {
+      static const char* names[] = {"Decay", "Tone", "Shimmer", "Attack", "Metal", "Drive"};
+      return names[destination - 3];
     } else if (instrument->type == InstrumentType::MME) {
       static const char* sync[] = {"Waves", "Interval", "SyncAmt", "Reset", "Feedback", "Shaper"};
       static const char* logic[] = {"Waves", "Interval", "Amount", "Logic", "Feedback", "Shaper"};

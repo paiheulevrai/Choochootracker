@@ -25,6 +25,7 @@ class DrumSynthVoice {
   float oscillator(float frequency, int shape, int slot);
   float sophieSample();
   void renderClap(float* output, size_t frames);
+  void renderHat2(float* output, size_t frames);
   const InstrumentDrumSynth* instrument_;
   InstrumentDrumSynth parameters_;
   VoicePostProcessor<> post_;
@@ -41,6 +42,9 @@ class DrumSynthVoice {
   int clapSpacing_, clapCountdown_, clapRemaining_;
   float clapSlap_, clapTail_, clapSlapDecay_, clapTailDecay_;
   float clapLow_, clapHigh_, clapLowAlpha_, clapHighAlpha_, clapMakeup_;
+  float hatLow_, hatHigh_, hatLowAlpha_, hatHighAlpha_;
+  float hatX1_, hatX2_, hatY1_, hatY2_, hatB0_, hatA1_, hatA2_;
+  float hatAttack_, hatBrightness_, hatAttackDecay_, hatBrightnessDecay_;
 };
 
 #endif

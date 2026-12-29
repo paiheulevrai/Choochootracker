@@ -390,7 +390,7 @@ struct InstrumentAChChid {
   uint16_t bluetribeEdit2;
 };
 
-enum class DrumSynthEngine : uint8_t { kick, snare, hat, clap, tom, rim, fm, noise, cowbell, cymbal, shaker, clave, totalCount };
+enum class DrumSynthEngine : uint8_t { kick, snare, hat, clap, tom, rim, fm, noise, cowbell, cymbal, shaker, clave, hat2, totalCount };
 
 int drumSynthClapSlaps(uint8_t control);
 uint8_t drumSynthClapSlapsControl(int slaps);

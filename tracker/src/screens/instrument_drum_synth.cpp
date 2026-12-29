@@ -8,7 +8,7 @@
 
 static int engineButtonDown;
 static bool digiSophie() { return chipnomadState->project.instruments[cInstrument].type == InstrumentType::DigiSophie; }
-static int lastModel() { return digiSophie() ? 3 : 11; }
+static int lastModel() { return digiSophie() ? 3 : (int)DrumSynthEngine::totalCount - 1; }
 
 static void setEngine(int value) {
   auto& d = chipnomadState->project.instruments[cInstrument].chip.drumSynth;
@@ -37,8 +37,8 @@ static void openEngineSelection() {
 
 static const char* engineName(DrumSynthEngine e) {
   if (digiSophie()) return digiSophieModelName((int)e);
-  static const char* names[] = {"KICK", "SNARE", "HAT", "CLAP", "TOM", "RIM", "FM", "NOISE", "COWBELL", "CYMBAL", "SHAKER", "CLAVE"};
-  return (int)e < 12 ? names[(int)e] : "KICK";
+  static const char* names[] = {"KICK", "SNARE", "HAT", "CLAP", "TOM", "RIM", "FM", "NOISE", "COWBELL", "CYMBAL", "SHAKER", "CLAVE", "HAT2"};
+  return (int)e < (int)DrumSynthEngine::totalCount ? names[(int)e] : "KICK";
 }
 static const char* macroName(DrumSynthEngine e, int macro) {
   static const char* sophie[] = {"Decay", "Color", "Sweep", "Metal", "FBK", "Fold"};
@@ -47,6 +47,7 @@ static const char* macroName(DrumSynthEngine e, int macro) {
   static const char* kick[] = {"Decay", "Tone", "Sweep", "Click", "Harm", "Drive"};
   static const char* snare[] = {"Decay", "Tone", "Snap", "Wire", "Body", "Drive"};
   static const char* hat[] = {"Decay", "Tone", "PtchEnv", "Noise", "Metal", "Drive"};
+  static const char* hat2[] = {"Decay", "Tone", "Shimmer", "Attack", "Metal", "Drive"};
   static const char* clap[] = {"Decay", "Tone", "Spacing", "Width", "Slaps", "Drive"};
   static const char* tom[] = {"Decay", "Tone", "Sweep", "Noise", "Harm", "Drive"};
   static const char* rim[] = {"Decay", "Tone", "Sweep", "Noise", "Ratio", "Drive"};
@@ -57,7 +58,7 @@ static const char* macroName(DrumSynthEngine e, int macro) {
   static const char* shaker[] = {"Decay", "Rate", "Motion", "Noise", "ToneMix", "Drive"};
   static const char* clave[] = {"Decay", "Tone", "PtchEnv", "Noise", "Ratio", "Drive"};
   const char* const* names = e == DrumSynthEngine::kick ? kick : e == DrumSynthEngine::snare ? snare :
-    e == DrumSynthEngine::hat ? hat : e == DrumSynthEngine::clap ? clap : e == DrumSynthEngine::tom ? tom :
+    e == DrumSynthEngine::hat ? hat : e == DrumSynthEngine::hat2 ? hat2 : e == DrumSynthEngine::clap ? clap : e == DrumSynthEngine::tom ? tom :
     e == DrumSynthEngine::rim ? rim : e == DrumSynthEngine::fm ? fm : e == DrumSynthEngine::noise ? noise :
     e == DrumSynthEngine::cowbell ? cowbell : e == DrumSynthEngine::cymbal ? cymbal :
     e == DrumSynthEngine::shaker ? shaker : e == DrumSynthEngine::clave ? clave : generic;

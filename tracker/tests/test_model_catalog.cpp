@@ -6,10 +6,13 @@ TEST_CASE("every Braids and Plaits model belongs to exactly one category") {
   CHECK(modelCatalogsValid());
 }
 
-TEST_CASE("Bogie models are split evenly across useful sound families") {
+TEST_CASE("Bogie Hat2 appears in the metal sound family") {
   REQUIRE(drumSynthCategoryCount == 3);
-  for (int category = 0; category < drumSynthCategoryCount; ++category)
-    CHECK(drumSynthCategories[category].childCount == 4);
+  const auto& metal = drumSynthCategories[2];
+  bool found = false;
+  for (int item = 0; item < metal.childCount; ++item)
+    if (metal.children[item].value == (int)DrumSynthEngine::hat2) found = true;
+  CHECK(found);
 }
 
 TEST_CASE("Plaits-Alt contains exactly its 24 supplemental engines") {

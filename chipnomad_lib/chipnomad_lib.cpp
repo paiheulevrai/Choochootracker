@@ -4052,7 +4052,7 @@ static void updateDrumSynthVoices(ChipNomadState* state) {
       }
     }
     InstrumentDrumSynth configured = *d;
-    configured.engine = (DrumSynthEngine)clampInt(engine, 0, sophie ? 3 : 11);
+    configured.engine = (DrumSynthEngine)clampInt(engine, 0, sophie ? 3 : (int)DrumSynthEngine::totalCount - 1);
     configured.decay = (uint8_t)clampInt(decay, 0, 255); configured.tone = (uint8_t)clampInt(tone, 0, 255);
     configured.sweep = (uint8_t)clampInt(sweep, 0, 255); configured.noise = (uint8_t)clampInt(noise, 0, 255);
     configured.fm = (uint8_t)clampInt(fm, 0, 255); configured.drive = (uint8_t)clampInt(drive, 0, 255);

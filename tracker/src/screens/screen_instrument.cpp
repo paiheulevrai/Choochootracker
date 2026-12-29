@@ -523,7 +523,7 @@ static const char* layerChildLabel(const Instrument& child) {
   if (child.type == InstrumentType::DigiSophie)
     return digiSophieModelName((int)child.chip.drumSynth.engine);
   if (child.type == InstrumentType::DrumSynth) {
-    static const char* names[] = {"Bogie/Kick", "Bogie/Snare", "Bogie/Hat", "Bogie/Clap", "Bogie/Tom", "Bogie/Rim", "Bogie/FM", "Bogie/Noise", "Bogie/Cowbell", "Bogie/Cymbal", "Bogie/Shaker", "Bogie/Clave"};
+    static const char* names[] = {"Bogie/Kick", "Bogie/Snare", "Bogie/Hat", "Bogie/Clap", "Bogie/Tom", "Bogie/Rim", "Bogie/FM", "Bogie/Noise", "Bogie/Cowbell", "Bogie/Cymbal", "Bogie/Shaker", "Bogie/Clave", "Bogie/Hat2"};
     int model = (int)child.chip.drumSynth.engine;
     return names[model >= 0 && model < (int)DrumSynthEngine::totalCount ? model : 0];
   }

@@ -21,6 +21,9 @@ void DrumSynthVoice::init(float sampleRate) {
   clapSlap_ = clapTail_ = clapLow_ = clapHigh_ = 0.0f;
   clapSlapDecay_ = expf(-1.0f / (sampleRate_ * 0.0028f));
   clapTailDecay_ = clapLowAlpha_ = clapHighAlpha_ = clapMakeup_ = 0.0f;
+  hatLow_ = hatHigh_ = hatLowAlpha_ = hatHighAlpha_ = 0.0f;
+  hatX1_ = hatX2_ = hatY1_ = hatY2_ = hatB0_ = hatA1_ = hatA2_ = 0.0f;
+  hatAttack_ = hatBrightness_ = hatAttackDecay_ = hatBrightnessDecay_ = 0.0f;
 }
 
 void DrumSynthVoice::configure(const InstrumentDrumSynth* instrument, float pitchCents,
@@ -31,6 +34,10 @@ void DrumSynthVoice::configure(const InstrumentDrumSynth* instrument, float pitc
     parameters_.engine != DrumSynthEngine::clap;
   const bool clapBandChanged = enteringClap || (instrument &&
     (parameters_.tone != instrument->tone || parameters_.noise != instrument->noise));
+  const bool enteringHat2 = !instrument_ || digiSophie_ ||
+    parameters_.engine != DrumSynthEngine::hat2;
+  const bool hatToneChanged = enteringHat2 || (instrument && parameters_.tone != instrument->tone);
+  const bool hatSweepChanged = enteringHat2 || (instrument && parameters_.sweep != instrument->sweep);
   if (digiSophie_ != digiSophie) kill();
   digiSophie_ = digiSophie;
   if (instrument) parameters_ = *instrument;
@@ -91,6 +98,26 @@ void DrumSynthVoice::configure(const InstrumentDrumSynth* instrument, float pitc
         clapMakeup_ = 0.6f / sqrtf(power);
       }
     }
+    if (instrument_->engine == DrumSynthEngine::hat2) {
+      if (hatToneChanged) {
+        const float tone = instrument_->tone / 255.0f;
+        const float low = std::min(900.0f + tone * 1500.0f, sampleRate_ * 0.3f);
+        const float high = std::min(2800.0f + tone * 4000.0f, sampleRate_ * 0.4f);
+        hatLowAlpha_ = -expm1f(-2.0f * pi * low / sampleRate_);
+        hatHighAlpha_ = -expm1f(-2.0f * pi * high / sampleRate_);
+        const float center = std::min(4500.0f + tone * 3000.0f, sampleRate_ * 0.4f);
+        const float omega = 2.0f * pi * center / sampleRate_;
+        const float alpha = sinf(omega) / 2.0f;
+        hatB0_ = alpha / (1.0f + alpha);
+        hatA1_ = -2.0f * cosf(omega) / (1.0f + alpha);
+        hatA2_ = (1.0f - alpha) / (1.0f + alpha);
+      }
+      if (hatSweepChanged) {
+        const float sweep = instrument_->sweep / 255.0f;
+        hatBrightnessDecay_ = expf(-1.0f / (sampleRate_ * (0.015f + sweep * 0.25f)));
+      }
+      if (enteringHat2) hatAttackDecay_ = expf(-1.0f / (sampleRate_ * 0.006f));
+    }
   }
 }
 
@@ -106,6 +133,10 @@ void DrumSynthVoice::noteOn() {
     clapCountdown_ = 0;
     clapRemaining_ = drumSynthClapSlaps(instrument_->fm);
     clapSlap_ = clapTail_ = clapLow_ = clapHigh_ = 0.0f;
+  }
+  if (!digiSophie_ && instrument_->engine == DrumSynthEngine::hat2) {
+    hatLow_ = hatHigh_ = hatX1_ = hatX2_ = hatY1_ = hatY2_ = 0.0f;
+    hatAttack_ = hatBrightness_ = 1.0f;
   }
   if (digiSophie_) {
     sophieRead_ = DS_BLOCK_SIZE;
@@ -167,6 +198,33 @@ void DrumSynthVoice::renderClap(float* output, size_t frames) {
   }
 }
 
+void DrumSynthVoice::renderHat2(float* output, size_t frames) {
+  const float drive = 1.0f + instrument_->drive / 255.0f * 5.5f;
+  const float inverseDriveSaturation = 1.0f / audioTanh(drive);
+  const float attack = instrument_->noise / 255.0f;
+  const float metal = instrument_->fm / 255.0f;
+  const float decay = expf(-5.5f / (sampleRate_ * duration_));
+  for (size_t i = 0; i < frames; ++i) {
+    if (age_ >= duration_) { kill(); declick_.renderTail(output + i, frames - i); break; }
+    const float n = random();
+    hatLow_ += hatLowAlpha_ * (n - hatLow_);
+    hatHigh_ += hatHighAlpha_ * (n - hatHigh_);
+    const float resonance = hatB0_ * (n - hatX2_) - hatA1_ * hatY1_ - hatA2_ * hatY2_;
+    hatX2_ = hatX1_; hatX1_ = n;
+    hatY2_ = hatY1_; hatY1_ = resonance;
+    const float bright = n - hatHigh_;
+    const float body = hatHigh_ - hatLow_;
+    const float sample = bright * (0.45f + 0.55f * hatBrightness_) + body * 0.9f +
+      resonance * metal * 0.7f + n * hatAttack_ * attack * 0.6f;
+    output[i] = declick_.process(post_.process(audioTanh(sample * drive) *
+      inverseDriveSaturation * envelope_));
+    envelope_ *= decay;
+    hatAttack_ *= hatAttackDecay_;
+    hatBrightness_ *= hatBrightnessDecay_;
+    age_ += 1.0f / sampleRate_;
+  }
+}
+
 void DrumSynthVoice::render(float* output, size_t frames) {
   if (!output) return;
   if (!active_ || !instrument_) { declick_.renderTail(output, frames); return; }
@@ -189,6 +247,10 @@ void DrumSynthVoice::render(float* output, size_t frames) {
   }
   if (instrument_->engine == DrumSynthEngine::clap) {
     renderClap(output, frames);
+    return;
+  }
+  if (instrument_->engine == DrumSynthEngine::hat2) {
+    renderHat2(output, frames);
     return;
   }
   const float tone = instrument_->tone / 255.0f, sweep = instrument_->sweep / 255.0f;
