@@ -9,6 +9,7 @@
 #include "clap_host.h"
 #include "clap_parameter_picker.h"
 #include "clap_preset_picker.h"
+#include "screen_track_navigation.h"
 #include <stdio.h>
 #include <algorithm>
 #include <cmath>
@@ -624,7 +625,7 @@ static int onInput(int down, int keys, int taps) {
     }
     if (!master && keys == (keyShift | keyDown)) {
       screenMessage(0, "");
-      screenSetup(&screenModulation, -1);
+      trackNavigationReturnFromInsert();
       return 1;
     }
     if (!master && (keys == (keyOpt | keyLeft) || keys == (keyOpt | keyRight))) {
@@ -680,8 +681,8 @@ static void drawInsertMeter(int slot) {
 }
 
 static void draw() {
-  if (master) monitorDisplayDrawMasterHorizontalMeter(0, 1, 20);
-  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 0, 1, 20);
+  if (master) monitorDisplayDrawMasterHorizontalMeter(0, 1, 34);
+  else monitorDisplayDrawTrackHorizontalMeter(*pSongTrack, 0, 1, 34);
   drawInsertMeter(0);
   drawInsertMeter(1);
   // Releasing all buttons clears untimed app messages. Restore the selected

@@ -1,5 +1,6 @@
 #include "screen_compact.h"
 #include "screen_groovebox.h"
+#include "screen_track_navigation.h"
 #include "app.h"
 #include "chipnomad_lib.h"
 #include "corelib_gfx.h"
@@ -215,9 +216,11 @@ static int onInput(int down, int keys, int taps) {
         grid.cursorCol, grid.cursorRow);
       if (phrase < 0) screenMessage(MESSAGE_TIME_ERROR, "End of track");
       else {
-        int instrument = lookupInstrument(&chipnomadState->project, *pSongRow,
-          grid.cursorRow / 16, grid.cursorRow % 16, grid.cursorCol);
-        screenSetup(&screenInstrument, instrument == EMPTY_VALUE_8 ? 0 : instrument);
+        const int previousChainRow = *pChainRow;
+        *pChainRow = grid.cursorRow / 16;
+        if (!trackNavigationOpenInstrument(*pSongRow, *pChainRow,
+                                           grid.cursorRow % 16, grid.cursorCol))
+          *pChainRow = previousChainRow;
       }
       return 1;
     }

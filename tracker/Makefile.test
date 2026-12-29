@@ -73,7 +73,7 @@ TRACKER_SRC_SOURCES = src/screens/instrument_monk.cpp src/soundbank_library.cpp 
                       src/background.cpp src/edit_history.cpp \
                       src/screens/edit_character.cpp \
                       src/screens/instrument_fm_controls.cpp src/screens/instrument_opl.cpp src/screens/instrument_emx.cpp src/screens/instrument_achchid.cpp src/screens/screen_fm_edit.cpp src/screens/screen_sid_edit.cpp src/screens/screen_instrument_eq.cpp src/screens/field_style.cpp src/screens/instrument_simple_chip.cpp src/screens/instrument_clap.cpp \
-                      src/screens/screen_insert_fx.cpp \
+                      src/screens/screen_insert_fx.cpp src/screens/screen_track_navigation.cpp \
                       src/screens/edit_fx.cpp src/screens/help.cpp src/misc.cpp \
                       src/screens/selection_popup.cpp \
                       src/corelib/corelib_gfx_layout.cpp \

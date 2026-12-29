@@ -566,6 +566,18 @@ If an Android import or export fails, a message appears with the storage checks 
 
 - Use **[UP/DOWN/LEFT/RIGHT]** to move the cursor. It uses the theme's cursor colour on the current field text and underlines it; with **Settings → Graphics → Cursor** set to **Brackets** it frames the field with four corner brackets instead, which briefly dim when the cursor lands somewhere new so it is easy to find after moving or switching screens.
 - Hold **SELECT + [DIRECTION]** to move between screens.
+- Moving from Phrase or the zoomed-out multitrack view to Instrument follows
+  the instrument at the cursor, or the latest earlier instrument on that track.
+  If there is no earlier instrument, the sole instrument used by that track is
+  selected. If several are possible, the current selection is kept and a
+  warning appears. On a track with no instrument references, a free, unreferenced
+  instrument slot is opened, preferring the slot matching the track number;
+  nothing is added to the phrase automatically.
+- Instrument → Modulation → Insert FX follows the selected track. Returning
+  from track Insert FX to Modulation keeps a manually selected instrument if
+  the track uses it; otherwise it follows the track's instrument context.
+  From Song, opening Mixer places the cursor on the selected track in either
+  mixer orientation.
 - SELECT + [LEFT/RIGHT] also exits branch pages to the neighbouring MSCPIT
   screen, like Instrument Pool: Project/Settings (including Settings submenus)
   lead to Mixer/Chain; Groove to Chain/Instrument; Modulation/Insert FX to

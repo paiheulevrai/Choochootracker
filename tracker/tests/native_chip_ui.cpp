@@ -2382,6 +2382,21 @@ int main(int argc,char** argv){
       eventKey(direction,false);require(currentScreen==destination,"direction release does not navigate twice");
       eventKey(keyShift,false);
     }
+    const int savedMixerView = appSettings.verticalMixer;
+    const int savedSongTrack = *pSongTrack;
+    for (int vertical : {0, 1}) for (int track : {0, chipnomadState->project.tracksCount - 1}) {
+      appSettings.verticalMixer = vertical;
+      screenSetup(&screenSong, 0); appDraw();
+      *pSongTrack = track;
+      screenSong.fullRedraw();
+      eventKey(keyShift, true); eventKey(keyLeft, true); eventKey(keyLeft, false); eventKey(keyShift, false);
+      require(currentScreen == &screenMixer, "Song Shift-Left opens Mixer");
+      int x, y, width; gfxGetCursor(&x, &y, &width);
+      require(vertical ? x == 4 + track * 4 : y == 3 + track,
+              "Mixer focuses Song track in both orientations");
+    }
+    appSettings.verticalMixer = savedMixerView;
+    *pSongTrack = savedSongTrack;
     screenSetup(&screenMixer,0);eventKey(keyShift,true);eventKey(keyUp,true);eventKey(keyUp,false);
     require(screenMixerGetPage()==1,"reverb page entered");eventKey(keyLeft,true);eventKey(keyLeft,false);eventKey(keyShift,false);
     require(currentScreen==&screenMixer&&screenMixerGetPage()==0,"left edge returns to mixer");
