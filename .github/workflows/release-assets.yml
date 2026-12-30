@@ -118,7 +118,7 @@ jobs:
             --name choochootracker-ps4 --dir "$root/input/ps4"
           gh run download "$haiku_run" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-haiku --dir "$root/input/haiku"
-          gh run download "$linux_run" --repo "$GITHUB_REPOSITORY" `
+          gh run download "$linux_run" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-linux --dir "$root/input/linux"
           echo "RELEASE_ASSETS=$root" >> "$GITHUB_ENV"
 
