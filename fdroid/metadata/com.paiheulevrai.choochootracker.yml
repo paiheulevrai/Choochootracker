@@ -25,6 +25,36 @@ RepoType: git
 Repo: https://github.com/paiheulevrai/Choochootracker.git
 
 Builds:
+  - versionName: 1.0.29-beta
+    versionCode: 29
+    commit: v1.0.29-beta
+    subdir: tracker/platforms/android
+    submodules: true
+    srclibs:
+      - SDL@release-2.32.10
+    # Data-only preset collections: catalogs, CNI parameters and source notices.
+    # Their per-source licenses and provenance are included inside each archive.
+    scanignore:
+      - tracker/packaging/common/instruments/FACTORY/*.zip
+      # Mutable Instruments wavetable data, not executable code.
+      - chipnomad_lib/external/mutable/plaits_alt/resources/waves.bin
+    scandelete:
+      # Only the F-Droid build checkout is cleaned, never the upstream repository.
+      - web/dist
+      - tracker/tests/fixtures
+      - tracker/packaging/rg35xx/j2k.so
+      - tracker/platforms/android/app/src/main/jniLibs/arm64-v8a/libSDL2.so
+      - tracker/platforms/android/app/src/main/jniLibs/armeabi-v7a/libSDL2.so
+    # F-Droid uses Link's upstream GPL license, not the authorization notice
+    # for official upstream binaries. Keep Link itself as an upstream submodule.
+    prebuild:
+      - cp ../../../chipnomad_lib/external/ableton_link/LICENSE.md ../../packaging/common/licenses/ABLETON_LINK.txt
+      - cp ../../../chipnomad_lib/external/ableton_link/GNU-GPL-v2.0.md ../../packaging/common/licenses/ABLETON_LINK_GPL-2.0.txt
+    build:
+      - cd ../.. && export ANDROID_NDK_ROOT="$ANDROID_NDK" && bash platforms/android/build-sdl2-android.sh $$SDL$$ && mkdir -p ../.tmp/SDL2-2.32.10/SDL2 && cp build/sdl2-android/include/*.h ../.tmp/SDL2-2.32.10/SDL2/
+    gradle:
+      - direct
+    ndk: 30.0.16248370
   - versionName: 1.0.28-beta
     versionCode: 28
     commit: v1.0.28-beta
@@ -58,5 +88,5 @@ Builds:
 
 AutoUpdateMode: None
 UpdateCheckMode: None
-CurrentVersion: 1.0.28-beta
-CurrentVersionCode: 28
+CurrentVersion: 1.0.29-beta
+CurrentVersionCode: 29

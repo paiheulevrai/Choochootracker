@@ -1,5 +1,22 @@
 # ChooChooTracker changelog
 
+## v1.0.29-beta (draft)
+
+Changes since v1.0.28-beta.
+
+- Add the EMX-inspired synth, Bluetribe triple-VCO model and noise-based
+  Bogie Hat2 drum synth.
+- Add experimental dual-screen layouts with playback-aligned transport and
+  safer editor navigation; improve compact phrase editing and track navigation.
+- Add per-instrument AMP gain, expose track overload, widen VU meters and
+  support additional sampler WAV formats.
+- Fix Simplified Song pattern-clone numbering and exhausted-ID allocation.
+- Align app, Android, F-Droid and NextUI Pak versions at 1.0.29-beta; set
+  Android version code to 29.
+
+Back up projects before upgrading. New instruments and features may not work
+in older versions. PS4, Haiku / RenkuOS and SNDStation remain experimental.
+
 ## v1.0.28-beta (draft)
 
 Changes since v1.0.27-beta.

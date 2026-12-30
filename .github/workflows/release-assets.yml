@@ -32,7 +32,7 @@ on:
         required: true
         type: string
       extra_runs:
-        description: Comma-separated SNDStation, PS4 and Haiku run IDs (in that order)
+        description: Comma-separated SNDStation, PS4, Haiku and Linux package run IDs (in that order)
         required: true
         type: string
 
@@ -68,10 +68,11 @@ jobs:
           expected_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$encoded_target" --jq .sha)"
           [[ "$expected_sha" =~ ^[0-9a-f]{40}$ ]]
           echo "EXPECTED_BUILD_SHA=$expected_sha" >> "$GITHUB_ENV"
-          [[ "$EXTRA_RUNS" =~ ^([0-9]+),([0-9]+),([0-9]+)$ ]]
+          [[ "$EXTRA_RUNS" =~ ^([0-9]+),([0-9]+),([0-9]+),([0-9]+)$ ]]
           sndstation_run="${BASH_REMATCH[1]}"
           ps4_run="${BASH_REMATCH[2]}"
           haiku_run="${BASH_REMATCH[3]}"
+          linux_run="${BASH_REMATCH[4]}"
           check_run() {
             local id="$1" workflow="$2"
             [[ "$id" =~ ^[0-9]+$ ]]
@@ -90,6 +91,7 @@ jobs:
           check_run "$sndstation_run" sndstation.yml
           check_run "$ps4_run" ps4.yml
           check_run "$haiku_run" haiku.yml
+          check_run "$linux_run" linux-package.yml
           root="$RUNNER_TEMP/release-assets"
           mkdir -p "$root"/{input,output}
           gh run download "$WINDOWS_RUN" --repo "$GITHUB_REPOSITORY" \
@@ -116,6 +118,8 @@ jobs:
             --name choochootracker-ps4 --dir "$root/input/ps4"
           gh run download "$haiku_run" --repo "$GITHUB_REPOSITORY" \
             --name choochootracker-haiku --dir "$root/input/haiku"
+          gh run download "$linux_run" --repo "$GITHUB_REPOSITORY" `
+            --name choochootracker-linux --dir "$root/input/linux"
           echo "RELEASE_ASSETS=$root" >> "$GITHUB_ENV"
 
       - name: Rename and validate release packages
@@ -141,6 +145,7 @@ jobs:
           cp "$in/appimage/"*.AppImage "$out/"
           cp "$in/raspberry/"*.tar.gz "$out/"
           cp "$in/miyoo/"*.zip "$out/"
+          cp "$in/linux/"*-Linux-x86_64.tar.gz "$out/"
           cp "$in/macos/"*-macOS-universal.zip "$out/"
           cp "$in/sndstation/"*.deb "$out/ChooChooTracker-${tag}-SNDStation-experimental.deb"
           cp "$in/ps4/"*-PS4.pkg "$out/ChooChooTracker-${tag}-PS4.pkg"
@@ -153,6 +158,7 @@ jobs:
             unzip -tq "$archive"
           done
           tar -tzf "$out/"*-RaspberryPi-*.tar.gz > /dev/null
+          tar -tzf "$out/"*-Linux-x86_64.tar.gz > /dev/null
           test -n "$(find "$out" -maxdepth 1 -name '*.AppImage' -size +1M -print -quit)"
           python3 -m json.tool "$in/macos/"*-macOS-build-info.json > /dev/null
           jq -e --arg sha "$EXPECTED_BUILD_SHA" '.source_sha == $sha' \

@@ -2,13 +2,12 @@
 
 ChooChooTracker is an 8-track music tracker for handheld consoles.
 
-Release **v1.0.27-beta** adds native CLAP instruments and effects with selectable
-parameters and preset/state support, Fatclipper, Transient and Amp inserts, and
-experimental PS4 and Haiku / RenkuOS ports. It also improves MIDI note length,
-legato, Classic chain navigation and insert controls. Back up projects before
-upgrading: newer project formats and updated effect settings are not fully
-compatible with older versions. SNDStation remains experimental and requires
-on-device validation.
+Release **v1.0.29-beta** adds the EMX-inspired and Bluetribe synthesizers,
+noise-based Bogie Hat2 and experimental dual-screen support. It improves
+compact phrase editing, track-aware navigation and VU meters, adds per-
+instrument AMP gain, expands sampler WAV import and fixes Simplified Song
+pattern cloning. Back up projects before upgrading; projects using newer
+instruments or features may not work in older versions.
 See [the changelog](../CHANGELOG.md) for release details.
 
 Releases after **v1.0.26-alpha** use the **Beta** label.

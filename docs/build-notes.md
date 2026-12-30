@@ -6,8 +6,9 @@ Run all commands from the repository root unless stated otherwise.
 
 Starting with the release after `v1.0.26-alpha`, use the Beta label and `-beta`
 version suffix for subsequent releases. Published Alpha releases, tags and assets
-keep their existing names. Update `tracker/src/version.cpp` when preparing the
-next release; the current version still identifies the published Alpha release.
+keep their existing names. Before creating each release tag, update
+`tracker/src/version.cpp`, Android version metadata, F-Droid, NextUI Pak metadata,
+the user manual and changelog together.
 
 ## SNDStation (development only)
 
@@ -138,10 +139,11 @@ r1beta6 VM and uploads `choochootracker-haiku`. It does not test RenkuOS itself.
   type-checks and links the sources on Linux.
 
 For draft release assembly, `release-assets.yml` takes the existing platform
-run IDs plus `extra_runs`, a comma-separated triple of SNDStation, PS4 and
-Haiku run IDs, in that order (for example `123,456,789`). This keeps the
-dispatch at GitHub's ten-input limit. Select successful builds of the draft
-release's resolved target commit; the assembler checks their run status and SHA.
+run IDs plus `extra_runs`, a comma-separated quadruple of SNDStation, PS4, Haiku
+and Linux-package run IDs, in that order (for example `123,456,789,101`). This
+keeps the dispatch at GitHub's ten-input limit. Select successful builds of the
+draft release's resolved target commit; the assembler checks their run status
+and SHA.
 
 ## Windows
 
@@ -271,6 +273,9 @@ tar -tzf build/linux/ChooChooTracker-$(date +%Y-%m-%d)-1.0.9-deck-test-Linux-x86
 ```
 
 The archive includes the executable, runtime assets, manual, and licenses.
+The `linux-package.yml` workflow builds the x86_64 tarball for each `v*` tag and
+uploads it as `choochootracker-linux`; the release assembler validates and
+attaches it with the other same-commit artifacts.
 SDL2 and its system dependencies must be available on the target. A build
 against Ubuntu 24.04 is a local compatibility test, not a Steam Linux Runtime
 compatibility guarantee; check dependencies and playback on the target Deck.
