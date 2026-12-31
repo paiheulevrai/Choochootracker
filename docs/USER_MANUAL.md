@@ -3195,6 +3195,8 @@ listed in `docs/chip-preset-auditions.tsv`; subjective listening remains pending
 Native instrument waveform previews refresh when their controls are redrawn.
 FM instruments can overlay their optional Amp env curve; SID keeps its waveform
 preview without that FM-only overlay, including when browsing banks and presets.
+The FM static preview shows the native sound without the optional Amp env;
+the live scope shows the actual signal while a note plays.
 
 All seven FM engines offer **Bright**, **Feedback**, and **Amp env**. Bright
 ranges from -63 to +63, with zero preserving the patch; it changes modulation

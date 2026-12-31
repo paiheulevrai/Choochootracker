@@ -3,20 +3,62 @@
 #include "corelib_gfx.h"
 #include "chipnomad_lib.h"
 #include "waveform_display.h"
+#include <cstddef>
+#include <cstring>
 
 static InstrumentFMAmp* amp() {
   return instrumentFMAmpSettings(&chipnomadState->project.instruments[cInstrument]);
 }
 
 static Bitmap* staticWaveformBitmap = nullptr;
+static Instrument waveformPreviewSource{};
+static bool waveformPreviewSourceValid = false;
+
+template <typename Patch>
+static bool sameFMPreviewPatch(const Patch& current, const Patch& previous) {
+  const auto* currentBytes = reinterpret_cast<const unsigned char*>(&current);
+  const auto* previousBytes = reinterpret_cast<const unsigned char*>(&previous);
+  const std::size_t ampOffset =
+    reinterpret_cast<const unsigned char*>(&current.amp) - currentBytes;
+  const std::size_t afterAmp = ampOffset + sizeof(current.amp);
+  return std::memcmp(currentBytes, previousBytes, ampOffset) == 0 &&
+         std::memcmp(currentBytes + afterAmp, previousBytes + afterAmp,
+                     sizeof(Patch) - afterAmp) == 0;
+}
+
+static bool sameFMPreviewSource(const Instrument& instrument) {
+  if (!waveformPreviewSourceValid || instrument.type != waveformPreviewSource.type) return false;
+  switch (instrument.type) {
+    case InstrumentType::GenesisFM:
+    case InstrumentType::ArcadeFM:
+      return sameFMPreviewPatch(instrument.chip.fourOp, waveformPreviewSource.chip.fourOp);
+    case InstrumentType::OPLL:
+    case InstrumentType::VRC7:
+      return sameFMPreviewPatch(instrument.chip.opll, waveformPreviewSource.chip.opll);
+    case InstrumentType::OPL2:
+    case InstrumentType::OPL3:
+      return sameFMPreviewPatch(instrument.chip.opl, waveformPreviewSource.chip.opl);
+    case InstrumentType::DX7:
+      return sameFMPreviewPatch(instrument.chip.dx7, waveformPreviewSource.chip.dx7);
+    default:
+      return false;
+  }
+}
 
 void instrumentFMRefreshStaticWaveform() {
+  const auto& instrument = chipnomadState->project.instruments[cInstrument];
   const auto* envelope = amp();
   // SID shares this redraw path but has no optional FM amp or ADSR overlay.
   const int row = 16;
   if (!staticWaveformBitmap) staticWaveformBitmap = gfxBitmapCreate(32, 3);
   gfxClearRect(0, row, 32, 3);
-  renderFMPreview(staticWaveformBitmap, &chipnomadState->project.instruments[cInstrument]);
+  if (staticWaveformBitmap && !sameFMPreviewSource(instrument)) {
+    Instrument preview = instrument;
+    if (auto* previewAmp = instrumentFMAmpSettings(&preview)) previewAmp->enabled = 0;
+    renderFMPreview(staticWaveformBitmap, &preview);
+    std::memcpy(&waveformPreviewSource, &instrument, sizeof(instrument));
+    waveformPreviewSourceValid = true;
+  }
   gfxSetFgColor(appSettings.colorScheme.textInfo);
   gfxDrawBitmap(staticWaveformBitmap, 0, row);
   if (envelope && envelope->enabled) {
